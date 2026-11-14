@@ -1,0 +1,15 @@
+{
+  "extends": "fastify-tsconfig",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "sourceMap": true
+  },
+  "include": ["src/**/*.ts"],
+  // Tests are type-checked by `tsc -p test/tsconfig.json` as a whole program;
+  // ts-node only needs to transpile, which also lets it see the `declare module`
+  // augmentations that a per-file check would miss.
+  "ts-node": {
+    "transpileOnly": true
+  }
+}
