@@ -29,6 +29,23 @@ export interface StalledDigest {
   days: number | null;
 }
 
+/** One task as a list names it; each list reads the fields it shows. */
+export interface DigestTask {
+  key: string | null;
+  title: string;
+  /** The local day it was finished, `YYYY-MM-DD`. */
+  completedOn?: string;
+  daysOverdue?: number;
+  startDate?: string | null;
+  dueDate?: string | null;
+}
+
+/** `total` is every task the list stands for; `items` the few it names. */
+export interface DigestTaskList {
+  total: number;
+  items: DigestTask[];
+}
+
 export interface DigestData {
   projectName: string;
   projectId: string;
@@ -49,6 +66,8 @@ export interface DigestData {
   /** Keyed, so a movement reaches the figure it belongs to rather than a label. */
   changes: { key: string; from: number; to: number; direction: MetricDirection }[];
   insights: DigestInsight[];
+  /** The work behind the figures, by name. Absent where no task is tracked. */
+  tasks?: { completed: DigestTaskList; overdue: DigestTaskList; planned: DigestTaskList };
   summary?: { headline: string; text: string };
 }
 
@@ -70,6 +89,14 @@ const TEXT = {
     openLink: 'энд дарна',
     openTail: ' уу.',
     findings: 'Анхаарах зүйл',
+    completed: 'Өнгөрсөн долоо хоногт дууссан',
+    completedNone: 'Хаагдсан ажил алга.',
+    overdue: 'Хугацаа хэтэрсэн',
+    overdueNone: 'Хугацаа хэтэрсэн ажил алга.',
+    planned: 'Энэ долоо хоногт төлөвлөсөн',
+    plannedNone: 'Төлөвлөсөн ажил алга.',
+    overdueBy: (days: number) => `${days} хоног`,
+    moreTasks: (count: number) => `бусад ${count} ажил`,
     summary: 'Товч дүгнэлт',
     hours: 'ц',
     days: 'хоног',
@@ -95,6 +122,14 @@ const TEXT = {
     openLink: 'open the project',
     openTail: '.',
     findings: 'Worth attention',
+    completed: 'Finished last week',
+    completedNone: 'Nothing was finished.',
+    overdue: 'Overdue',
+    overdueNone: 'Nothing is overdue.',
+    planned: 'Planned this week',
+    plannedNone: 'Nothing is planned.',
+    overdueBy: (days: number) => days === 1 ? '1 day' : `${days} days`,
+    moreTasks: (count: number) => `and ${count} more`,
     summary: 'In short',
     hours: 'h',
     days: 'days',
@@ -127,6 +162,72 @@ export function section (title: string, inner: string): string {
   <div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#6b7280;border-bottom:1px solid #e4e6ea;padding-bottom:6px;">${escapeHtml(title)}</div>
   ${inner}
 </div>`
+}
+
+/** A stored date as a reader meets it in a list: month and day. */
+function shortDate (key: string): string {
+  return `${key.slice(5, 7)}/${key.slice(8, 10)}`
+}
+
+interface TaskSection {
+  title: string;
+  none: string;
+  list: DigestTaskList;
+  /** What a row says beside the task's name, and whether it is a warning. */
+  note: (task: DigestTask) => { text: string; warn: boolean };
+}
+
+/** The three lists in the order a reader asks: what got done, what is late, what is next. */
+function taskLists (data: DigestData, t: typeof TEXT['mn']): TaskSection[] {
+  const tasks = data.tasks
+  // A project with no work tracked would otherwise get three sections saying so.
+  if (!tasks || tasks.completed.total + tasks.overdue.total + tasks.planned.total === 0) return []
+
+  const dates = (...keys: (string | null | undefined)[]) =>
+    keys.filter((key): key is string => Boolean(key)).map(shortDate).join(' – ')
+
+  return [
+    {
+      title: t.completed,
+      none: t.completedNone,
+      list: tasks.completed,
+      note: (task) => ({ text: dates(task.completedOn), warn: false })
+    },
+    {
+      title: t.overdue,
+      none: t.overdueNone,
+      list: tasks.overdue,
+      note: (task) => ({ text: task.daysOverdue === undefined ? '' : t.overdueBy(task.daysOverdue), warn: true })
+    },
+    {
+      title: t.planned,
+      none: t.plannedNone,
+      list: tasks.planned,
+      note: (task) => ({ text: dates(task.startDate, task.dueDate), warn: false })
+    }
+  ]
+}
+
+function taskSectionHtml ({ title, none, list, note: noteOf }: TaskSection, t: typeof TEXT['mn']): string {
+  const muted = 'margin-top:8px;font-size:13px;color:#9aa0a6;'
+  if (list.total === 0) return section(title, `<div style="${muted}">${escapeHtml(none)}</div>`)
+
+  const rows = list.items.map((task) => {
+    const note = noteOf(task)
+    return `<tr>
+    <td width="52" valign="top" style="width:52px;padding:6px 0;border-bottom:1px solid #f0f1f3;font-size:12px;color:#9aa0a6;">${escapeHtml(task.key ?? '')}</td>
+    <td valign="top" style="padding:6px 8px 6px 0;border-bottom:1px solid #f0f1f3;">${escapeHtml(task.title)}</td>
+    <td valign="top" align="right" style="padding:6px 0;border-bottom:1px solid #f0f1f3;font-size:13px;white-space:nowrap;color:${note.warn ? '#dc2626' : '#6b7280'};">${escapeHtml(note.text)}</td>
+  </tr>`
+  }).join('\n')
+
+  const rest = list.total - list.items.length
+  return section(
+    `${title} · ${list.total}`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:4px;">${rows}</table>${
+      rest > 0 ? `<div style="${muted}">${escapeHtml(t.moreTasks(rest))}</div>` : ''
+    }`
+  )
 }
 
 const DOT: Record<string, string> = {
@@ -290,6 +391,10 @@ export function digestHtml (data: DigestData): string {
       )
       : ''
 
+  const tasks = taskLists(data, t)
+    .map((list) => taskSectionHtml(list, t))
+    .join('\n')
+
   const summary = data.summary
     ? `<div style="margin-top:20px;font-size:14px;line-height:1.65;color:#4b5563;">${escapeHtml(data.summary.text)}</div>`
     : ''
@@ -336,6 +441,7 @@ export function digestHtml (data: DigestData): string {
   ${tiles}
   ${staleWarning}
   ${insights}
+  ${tasks}
   <div style="margin-top:24px;font-size:13px;line-height:1.6;color:#6b7280;">${escapeHtml(
     t.openLead
   )} <a href="${escapeHtml(`${data.appUrl}/projects/${data.projectId}`)}" style="color:#1a1d21;">${escapeHtml(
@@ -450,6 +556,15 @@ export function digestText (data: DigestData): string {
     for (const insight of data.insights) {
       lines.push(`  - ${insight.title}`, `    ${insight.body}`)
     }
+  }
+
+  for (const { title, none, list, note } of taskLists(data, t)) {
+    lines.push('', (list.total === 0 ? title : `${title} · ${list.total}`).toUpperCase())
+    if (list.total === 0) lines.push(`  ${none}`)
+    for (const task of list.items) {
+      lines.push(`  - ${[task.key, task.title].filter(Boolean).join(' ')} — ${note(task).text}`)
+    }
+    if (list.total > list.items.length) lines.push(`  ${t.moreTasks(list.total - list.items.length)}`)
   }
 
   lines.push('', `${t.openLead} ${t.openLink}${t.openTail}`, `${data.appUrl}/projects/${data.projectId}`)

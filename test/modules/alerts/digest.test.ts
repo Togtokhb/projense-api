@@ -920,3 +920,42 @@ test("the report carries the provider's own figures, in the project's language",
   assert.match(english!.body, /Work waiting for approval/)
   assert.match(english!.body, /Longest wait for approval/)
 })
+
+test('the report names the work finished, late and planned', async (t) => {
+  const { app, admin, projectId, sync, addRule, sendAt } = await setup(t)
+  await sync()
+  const rule = await addRule()
+
+  const { reporting, plan } = reportWeeks(sendAt, app.config.TIMEZONE, {})
+  const day = (key: string) => new Date(`${key}T00:00:00Z`)
+  const task = (fields: Record<string, unknown>) => app.models.Task.create({
+    orgId: admin.organization._id,
+    projectId,
+    integrationId: admin.organization._id,
+    source: { externalId: `named-${fields.title}`, externalKey: '0.1' },
+    type: 'task',
+    status: 'todo',
+    isContainer: false,
+    contentHash: 'h',
+    firstSeenAt: new Date(),
+    lastSeenAt: new Date(),
+    lastChangedAt: new Date(),
+    ...fields
+  })
+
+  await task({ title: 'Closed in the week', status: 'done', completedAt: new Date(reporting.start.getTime() + 60_000) })
+  await task({ title: 'Closed the week before', status: 'done', completedAt: new Date(reporting.start.getTime() - 60_000) })
+  await task({ title: 'Long late', dueDate: day('2020-01-01'), progress: 40 })
+  await task({ title: 'Sprint work', startDate: day(reporting.firstDay), dueDate: day(plan.firstDay) })
+
+  await sendDigest(app, rule, sendAt)
+  const { body, html } = (await app.models.AlertDelivery.findOne({ subject: /^digest:/ }))!
+
+  assert.match(body, /- 0\.1 Closed in the week — \d\d\/\d\d/)
+  assert.ok(!body.includes('Closed the week before'))
+  assert.match(body, /- 0\.1 Long late — \d+ хоног/)
+  assert.match(body, /- 0\.1 Sprint work — \d\d\/\d\d – \d\d\/\d\d/)
+  // How late a task is, not how far along it claims to be.
+  assert.ok(!/Long late.*40/.test(body))
+  assert.match(html ?? '', /Long late/)
+})

@@ -229,3 +229,72 @@ test('a long wait is said in days, because nobody counts past two of them', asyn
   assert.match(html, /3 хоног/)
   assert.ok(!html.includes('76ц'))
 })
+
+const TASKS: DigestData['tasks'] = {
+  completed: { total: 1, items: [{ key: '3.8.5', title: 'GIS Prototype', completedOn: '2026-09-02' }] },
+  overdue: {
+    total: 13,
+    items: [
+      { key: '4.1.1', title: 'Хэрэглэгчийн бүртгэл', daysOverdue: 14, startDate: '2026-08-10', dueDate: '2026-08-21' },
+      { key: '4.1.10', title: 'RBAC', daysOverdue: 3, startDate: '2026-08-10', dueDate: '2026-09-01' }
+    ]
+  },
+  planned: { total: 2, items: [{ key: '4.2.8', title: 'SIP trunk', startDate: '2026-08-31', dueDate: '2026-09-13' }] }
+}
+
+test('the work behind the figures is named, a few tasks to a list', async () => {
+  const html = digestHtml(data({ tasks: TASKS }))
+
+  assert.match(html, /Өнгөрсөн долоо хоногт дууссан · 1/)
+  assert.match(html, /GIS Prototype/)
+  assert.match(html, /09\/02/)
+
+  // How late, not how far along: a reported figure nobody has accepted reads
+  // as nothing done.
+  assert.match(html, /Хугацаа хэтэрсэн · 13/)
+  assert.match(html, /14 хоног/)
+  assert.match(html, /бусад 11 ажил/)
+
+  assert.match(html, /Энэ долоо хоногт төлөвлөсөн · 2/)
+  assert.match(html, /08\/31 – 09\/13/)
+  assert.match(html, /бусад 1 ажил/)
+
+  const order = ['Анхаарах зүйл', 'долоо хоногт дууссан', 'Хугацаа хэтэрсэн ·', 'долоо хоногт төлөвлөсөн']
+    .map((title) => html.indexOf(title))
+  assert.deepStrictEqual(order, [...order].sort((a, b) => a - b))
+})
+
+test('a list with nothing in it says so, and a project with no tasks gets none', async () => {
+  const none = { total: 0, items: [] }
+  const quiet = digestHtml(data({ tasks: { ...TASKS!, completed: none } }))
+
+  assert.match(quiet, /Хаагдсан ажил алга/)
+  assert.ok(!quiet.includes('долоо хоногт дууссан · 0'))
+
+  for (const tasks of [undefined, { completed: none, overdue: none, planned: none }]) {
+    const html = digestHtml(data({ tasks }))
+    assert.ok(!html.includes('Хаагдсан ажил алга'))
+    assert.ok(!html.includes('Хугацаа хэтэрсэн ажил алга'))
+    assert.ok(!digestText(data({ tasks })).includes('ТӨЛӨВЛӨСӨН'))
+  }
+})
+
+test('the plain-text version names the same tasks', async () => {
+  const text = digestText(data({ tasks: TASKS, language: 'en' }))
+
+  assert.match(text, /OVERDUE · 13/)
+  assert.match(text, /- 4\.1\.1 Хэрэглэгчийн бүртгэл — 14 days/)
+  assert.match(text, /and 11 more/)
+  assert.match(text, /- 4\.2\.8 SIP trunk — 08\/31 – 09\/13/)
+  assert.ok(!text.includes('<'))
+})
+
+test('a task name from the source cannot break out of the markup', async () => {
+  const html = digestHtml(data({
+    tasks: { ...TASKS!, overdue: { total: 1, items: [{ key: '"><b>', title: '<img src=x onerror=1>', daysOverdue: 2 }] } }
+  }))
+
+  assert.ok(!html.includes('<img src=x'))
+  assert.ok(!html.includes('"><b>'))
+  assert.match(html, /&lt;img src=x onerror=1&gt;/)
+})

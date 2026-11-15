@@ -5,9 +5,11 @@ import { WeekBounds, dayBounds, localDateKey, localTime, reportWeeks, weekBounds
 import { REPORT_ROWS, metricDefinition } from '../metrics/metric-catalog'
 import { metricsInWindow } from '../metrics/metric-window'
 import { generateSummary, saveSummary } from '../ai-summaries/summary.service'
+import { TaskRow, TaskView, readTaskView } from '../tasks/task-views'
 import { dispatch } from './dispatcher.service'
 import {
   DigestData,
+  DigestTaskList,
   StalledDigest,
   digestHtml,
   digestSubject,
@@ -28,6 +30,9 @@ import { Language, inLanguage } from '../../shared/language'
  * days" is a worse failure than "the report had no summary this week".
  */
 const SUMMARY_TIMEOUT_MS = 60_000
+
+/** Tasks a list names before it says how many more there are: an email, not a register. */
+const TASK_ROWS = 5
 
 /** The window the report covers, and so the window the summary describes. */
 const SUMMARY_PERIOD_DAYS = 7
@@ -222,7 +227,14 @@ async function buildDigest (
   const scope = { orgId: project.orgId, projectId: project._id }
   const before = weekBounds(new Date(week.start.getTime() - 43_200_000), fastify.config.TIMEZONE)
 
-  const [latest, previous, evaluation, insights, integrations] = await Promise.all([
+  const tasks = (view: TaskView) => readTaskView(fastify.models.Task, scope, {
+    view,
+    timeZone: fastify.config.TIMEZONE,
+    now: at,
+    limit: TASK_ROWS
+  })
+
+  const [latest, previous, evaluation, insights, integrations, completed, overdue, planned] = await Promise.all([
     metricsInWindow(fastify.models.MetricSnapshot, scope, { from: week.start, to: week.end }),
     metricsInWindow(fastify.models.MetricSnapshot, scope, { from: before.start, to: before.end }),
     // The verdict as the week ended, not as the report is sent: Monday's own
@@ -230,7 +242,12 @@ async function buildDigest (
     fastify.models.HealthEvaluation.findOne({ ...scope, periodStart: { $lt: week.end } })
       .sort({ periodStart: -1 }),
     fastify.models.Insight.find({ ...scope, status: 'open' }).sort({ severity: -1 }).limit(5),
-    fastify.models.Integration.find(scope).select('status lastSuccessfulSyncAt')
+    fastify.models.Integration.find(scope).select('status lastSuccessfulSyncAt'),
+    tasks('completed'),
+    // As the report is written, not as the week ended: which tasks were late
+    // then is not kept, only which are late now.
+    tasks('overdue'),
+    tasks('planned')
   ])
 
   const language = (project.reportLanguage ?? 'mn') as Language
@@ -298,6 +315,11 @@ async function buildDigest (
       title: inLanguage(insight.title, language),
       body: inLanguage(insight.body, language)
     })),
+    tasks: {
+      completed: taskList(completed, fastify.config.TIMEZONE),
+      overdue: taskList(overdue, fastify.config.TIMEZONE),
+      planned: taskList(planned, fastify.config.TIMEZONE)
+    },
     // Filled in by the caller, once the model has been given its chance.
     summary: undefined
   }
@@ -344,6 +366,20 @@ function stalled (
       lastSyncOn: oldest ? localDateKey(oldest, fastify.config.TIMEZONE) : null,
       days: oldest ? Math.floor((at.getTime() - oldest.getTime()) / 86_400_000) : null
     }
+  }
+}
+
+function taskList (view: { total: number; items: TaskRow[] }, timeZone: string): DigestTaskList {
+  return {
+    total: view.total,
+    items: view.items.map((task) => ({
+      key: task.key,
+      title: task.title,
+      completedOn: task.completedAt ? localDateKey(new Date(task.completedAt), timeZone) : undefined,
+      daysOverdue: task.daysOverdue,
+      startDate: task.startDate,
+      dueDate: task.dueDate
+    }))
   }
 }
 
