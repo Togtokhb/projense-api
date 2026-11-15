@@ -5,7 +5,7 @@ import { Client } from './records'
 import { registerModels } from './models'
 import { measure } from './metrics'
 import { syncPlan } from './sync'
-import { pendingApprovalsTool } from './tools/pending-approvals.tool'
+import { listPendingApprovalsTool } from './tools/list-pending-approvals.tool'
 import { listStagesTool } from './tools/list-stages.tool'
 import { listActionsTool } from './tools/list-actions.tool'
 
@@ -36,7 +36,7 @@ export function createRuntime ({ db, log }: RuntimeDependencies): ProviderRuntim
     measure: (input) => measure(models, tasks, input),
 
     mcpTools: [
-      pendingApprovalsTool(models, tasks),
+      listPendingApprovalsTool(models, tasks),
       listStagesTool(models, tasks),
       listActionsTool(models, tasks)
     ],

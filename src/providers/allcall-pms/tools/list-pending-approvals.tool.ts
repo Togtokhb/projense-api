@@ -9,7 +9,7 @@ import { CoreTasks } from '../metrics/scope'
  * This is the detail behind the finding the source system cannot state itself:
  * tasks that look late when what is late is the decision about them.
  */
-export function pendingApprovalsTool (models: Models, tasks: CoreTasks): ProviderTool {
+export function listPendingApprovalsTool (models: Models, tasks: CoreTasks): ProviderTool {
   return {
     name: 'list_pending_approvals',
     title: 'Updates awaiting a decision',
