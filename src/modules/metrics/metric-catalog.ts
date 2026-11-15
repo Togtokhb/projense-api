@@ -70,6 +70,31 @@ const TASKS_PROVIDER_METRICS = {
     description: 'Unfinished tasks whose due date falls in the week after the measured day',
     report: { mn: 'Энэ долоо хоногт дуусах ажил', en: 'Due this week' }
   },
+  tasks_start_overdue: {
+    kind: 'level',
+    unit: 'count',
+    direction: 'down_is_good',
+    description: 'Tasks not yet started whose start date has passed and whose due date has not; once that passes too they are counted as overdue instead',
+    report: { mn: 'Эхлээгүй хоцорсон ажил', en: 'Late to start' },
+    trend: {
+      mn: (from, to, rising) =>
+        `Эхлэх хугацаа өнгөрсөн ч эхлээгүй ажил ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
+      en: (from, to, rising) =>
+        `Work late to start ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+    }
+  },
+  tasks_undated: {
+    kind: 'level',
+    unit: 'count',
+    direction: 'down_is_good',
+    description: 'Unfinished tasks with no due date, which can be neither overdue nor planned for a week',
+    trend: {
+      mn: (from, to, rising) =>
+        `Дуусах хугацаа тавиагүй ажил ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
+      en: (from, to, rising) =>
+        `Work with no due date ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+    }
+  },
   overdue_ratio: {
     kind: 'level',
     unit: 'ratio',

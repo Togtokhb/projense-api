@@ -158,6 +158,41 @@ test('an item is overdue only once its due date is in the past locally', async (
   assert.strictEqual(await valueOf('overdue_ratio'), 0.3333)
 })
 
+test('late to start is work not begun whose due date has not passed yet', async (t) => {
+  const { app, scope, addItem, valueOf } = await setup(t)
+
+  const started = new Date('2026-08-20T00:00:00Z')
+  const later = new Date('2026-09-20T00:00:00Z')
+
+  await addItem({ status: 'todo', startDate: started, dueDate: later })
+  // No due date to pass: still only late to start.
+  await addItem({ status: 'todo', startDate: started })
+  // Past its due date as well, so it is overdue and counted there alone.
+  await addItem({ status: 'todo', startDate: started, dueDate: new Date('2026-08-25T00:00:00Z') })
+  await addItem({ status: 'in_progress', startDate: started, dueDate: later })
+  await addItem({ status: 'todo', startDate: new Date('2026-09-05T00:00:00Z'), dueDate: later })
+  await addItem({ status: 'todo', dueDate: later })
+
+  await collectMetrics(app, { ...scope, at: new Date('2026-09-01T06:00:00Z') })
+
+  assert.strictEqual(await valueOf('tasks_start_overdue'), 2)
+  assert.strictEqual(await valueOf('tasks_overdue'), 1)
+})
+
+test('work with no due date is counted, and is never overdue', async (t) => {
+  const { app, scope, addItem, valueOf } = await setup(t)
+
+  await addItem({ status: 'todo' })
+  await addItem({ status: 'in_progress' })
+  await addItem({ status: 'done' })
+  await addItem({ status: 'todo', dueDate: new Date('2026-09-20T00:00:00Z') })
+
+  await collectMetrics(app, { ...scope, at: new Date('2026-09-01T06:00:00Z') })
+
+  assert.strictEqual(await valueOf('tasks_undated'), 2)
+  assert.strictEqual(await valueOf('tasks_overdue'), 0)
+})
+
 test('what is due soon is the week ahead, not the seven days ahead', async (t) => {
   const { app, scope, addItem, valueOf } = await setup(t)
 
@@ -668,7 +703,9 @@ const ALL_KEYS = [
   'tasks_done',
   'tasks_due_soon',
   'tasks_overdue',
-  'tasks_total'
+  'tasks_start_overdue',
+  'tasks_total',
+  'tasks_undated'
 ]
 
 const comparable = (rows: Array<{ key: string; value: number; sampleSize?: number | null }>) =>

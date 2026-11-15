@@ -10,6 +10,10 @@ export async function taskMeasurements (
   nextWeek: { start: Date; end: Date }
 ): Promise<Measurement[]> {
   const active = activeTasks(scope)
+  // A field that was never set is not null to an aggregation, and sorts below
+  // every date: read through this, an absent date is one value to test for.
+  const dueDate = { $ifNull: ['$dueDate', null] }
+  const startDate = { $ifNull: ['$startDate', null] }
 
   const [result] = await tasks.aggregate([
     { $match: active },
@@ -24,8 +28,8 @@ export async function taskMeasurements (
               {
                 $and: [
                   { $ne: ['$status', 'done'] },
-                  { $ne: ['$dueDate', null] },
-                  { $lt: ['$dueDate', today] }
+                  { $ne: [dueDate, null] },
+                  { $lt: [dueDate, today] }
                 ]
               },
               1,
@@ -47,6 +51,29 @@ export async function taskMeasurements (
               0
             ]
           }
+        },
+        // Late to start but not yet late to finish: once the due date passes
+        // the task is overdue, and is counted there instead of twice.
+        startOverdue: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$status', 'todo'] },
+                  { $ne: [startDate, null] },
+                  { $lt: [startDate, today] },
+                  { $or: [{ $eq: [dueDate, null] }, { $gte: [dueDate, today] }] }
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        undated: {
+          $sum: {
+            $cond: [{ $and: [{ $ne: ['$status', 'done'] }, { $eq: [dueDate, null] }] }, 1, 0]
+          }
         }
       }
     }
@@ -61,6 +88,8 @@ export async function taskMeasurements (
     { key: 'tasks_done', value: done },
     { key: 'tasks_overdue', value: overdue },
     { key: 'tasks_due_soon', value: result?.dueSoon ?? 0 },
+    { key: 'tasks_start_overdue', value: result?.startOverdue ?? 0 },
+    { key: 'tasks_undated', value: result?.undated ?? 0 },
     // A ratio of nothing is zero rather than absent, so a chart does not break
     // on a project that has not been synced yet.
     { key: 'overdue_ratio', value: total > 0 ? round(overdue / total) : 0 }

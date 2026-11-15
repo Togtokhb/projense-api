@@ -127,7 +127,7 @@ test('every watched metric words itself in every language', () => {
 test('the report shows the metrics that asked to be shown, in catalogue order', () => {
   assert.deepStrictEqual(
     REPORT_ROWS.map((row) => row.key),
-    ['tasks_overdue', 'tasks_due_soon', 'pending_actions', 'oldest_pending_hours']
+    ['tasks_overdue', 'tasks_due_soon', 'tasks_start_overdue', 'pending_actions', 'oldest_pending_hours']
   )
 
   // Measured and kept, but not put in front of a reader: the report is the few

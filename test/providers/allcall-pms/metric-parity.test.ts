@@ -473,7 +473,10 @@ test('a synced AllCall project measures exactly as it does today', async (t) => 
     // 2.1 (due 09-10) and 3.2 (due 09-14T00:00Z). Not 2.2, due 09-14T20:00Z,
     // which is after the local day began; on UTC days this would read 3.
     { key: 'tasks_overdue', value: 2 },
-    { key: 'tasks_total', value: 7 }
+    // 2.2: not started, begun 09-10, and due 09-14T20:00Z, which is not past.
+    { key: 'tasks_start_overdue', value: 1 },
+    { key: 'tasks_total', value: 7 },
+    { key: 'tasks_undated', value: 0 }
   ]
 
   assert.deepStrictEqual(rows, expected)
@@ -523,7 +526,9 @@ test('the other organisation measures its own project and nothing else', async (
     { key: 'tasks_done', value: 0 },
     { key: 'tasks_due_soon', value: 0 },
     { key: 'tasks_overdue', value: 2 },
-    { key: 'tasks_total', value: 2 }
+    { key: 'tasks_start_overdue', value: 0 },
+    { key: 'tasks_total', value: 2 },
+    { key: 'tasks_undated', value: 0 }
   ]
 
   assert.deepStrictEqual(rows, expected)
@@ -589,7 +594,9 @@ test('a second project in the same organisation measures only itself', async (t)
     { key: 'tasks_done', value: 0 },
     { key: 'tasks_due_soon', value: 0 },
     { key: 'tasks_overdue', value: 2 },
-    { key: 'tasks_total', value: 2 }
+    { key: 'tasks_start_overdue', value: 0 },
+    { key: 'tasks_total', value: 2 },
+    { key: 'tasks_undated', value: 0 }
   ]
 
   assert.deepStrictEqual(rows, expected)
