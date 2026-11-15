@@ -5,7 +5,7 @@ import { Task } from '../../modules/tasks/task.model'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-const VIEWS = ['completed', 'in_progress', 'due'] as const
+const VIEWS = ['completed', 'in_progress', 'due', 'planned', 'overdue'] as const
 
 /**
  * The work behind the numbers, by name, for a weekly report.
@@ -22,8 +22,10 @@ const tool: McpToolDefinition = {
     'Tasks by name for a weekly report. "completed": finished during the reporting week, ' +
     'Monday to Sunday — the previous week unless weekOf names another; daysLate compares the ' +
     'day it was finished with the due date. "due": unfinished tasks due in the week after the ' +
-    'reporting week, which by default is this week. "in_progress": tasks under way now; weekOf ' +
-    'does not apply.',
+    'reporting week, which by default is this week. "planned": unfinished tasks scheduled in ' +
+    'that same week — every one whose start-to-due dates overlap it, so work that started ' +
+    'earlier or is due later is included. "in_progress": tasks under way now. "overdue": ' +
+    'unfinished tasks due before today, with daysOverdue. weekOf does not apply to the last two.',
   inputShape: {
     view: z.enum(VIEWS),
     weekOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
@@ -48,14 +50,21 @@ const tool: McpToolDefinition = {
       isContainer: { $ne: true }
     }
 
+    // The same rule as the tasks_overdue metric: due before today, locally.
+    const isOverdue = (task: Task) =>
+      task.status !== 'done' && task.dueDate != null && task.dueDate < today.start
+
     const row = (task: Task) => ({
       key: task.source.externalKey ?? null,
       title: task.title,
       status: task.status,
       progress: task.progress ?? null,
+      startDate: task.startDate?.toISOString().slice(0, 10) ?? null,
       dueDate: task.dueDate?.toISOString().slice(0, 10) ?? null,
-      // The same rule as the tasks_overdue metric: due before today, locally.
-      overdue: task.status !== 'done' && task.dueDate !== undefined && task.dueDate < today.start,
+      overdue: isOverdue(task),
+      ...(isOverdue(task)
+        ? { daysOverdue: Math.round((dateOnly(today.key).getTime() - task.dueDate!.getTime()) / DAY_MS) }
+        : {}),
       ...(task.completedAt
         ? {
             completedAt: task.completedAt.toISOString(),
@@ -71,15 +80,26 @@ const tool: McpToolDefinition = {
     // When work was finished is stored, worked out by whichever provider
     // collected it — so a week's closures are a range query rather than a
     // reader's own reading of the provider's records.
-    const filter = view === 'completed'
-      ? { ...active, status: 'done', completedAt: { $gte: reporting.start, $lt: reporting.end } }
-      : view === 'in_progress'
-        ? { ...active, status: 'in_progress' }
-        : {
-            ...active,
-            status: { $ne: 'done' },
-            dueDate: { $gte: dateOnly(plan.firstDay), $lte: dateOnly(plan.lastDay) }
-          }
+    const planWeek = { $gte: dateOnly(plan.firstDay), $lte: dateOnly(plan.lastDay) }
+    const unfinished = { ...active, status: { $ne: 'done' } }
+
+    const filters: Record<typeof VIEWS[number], object> = {
+      completed: { ...active, status: 'done', completedAt: { $gte: reporting.start, $lt: reporting.end } },
+      in_progress: { ...active, status: 'in_progress' },
+      due: { ...unfinished, dueDate: planWeek },
+      // Work dated at one end only is placed by the date it has: an open-ended
+      // task would otherwise be planned in every week after it started.
+      planned: {
+        ...unfinished,
+        $or: [
+          { startDate: { $lte: planWeek.$lte }, dueDate: { $gte: planWeek.$gte } },
+          { startDate: { $exists: false }, dueDate: planWeek },
+          { dueDate: { $exists: false }, startDate: planWeek }
+        ]
+      },
+      overdue: { ...unfinished, dueDate: { $lt: today.start } }
+    }
+    const filter = filters[view]
 
     const sort: Record<string, 1> = view === 'completed'
       ? { completedAt: 1 }
@@ -92,13 +112,13 @@ const tool: McpToolDefinition = {
 
     return {
       view,
-      // Which week was read, on every view: 'due' looks at the week after
-      // the one being reported on, and the two are a week apart.
-      period: view === 'in_progress'
+      // Which week was read: 'due' and 'planned' look at the week after the
+      // one being reported on, and the two are a week apart.
+      period: view === 'in_progress' || view === 'overdue'
         ? null
-        : view === 'due'
-          ? { from: plan.firstDay, to: plan.lastDay }
-          : { from: reporting.firstDay, to: reporting.lastDay },
+        : view === 'completed'
+          ? { from: reporting.firstDay, to: reporting.lastDay }
+          : { from: plan.firstDay, to: plan.lastDay },
       total,
       truncated: total > limit,
       items: tasks.map((task) => row(task))

@@ -164,3 +164,75 @@ test('what one provider knows on its own is not in the answer', async (t) => {
     assert.ok(!(field in result.items[0]), `${field} should not be in a core answer`)
   }
 })
+
+test('overdue lists the unfinished work due before today, and by how many days', async (t) => {
+  const { task, run } = await setup(t)
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: UB })
+  const daysAgo = (days: number) => new Date(day(today).getTime() - days * DAY)
+
+  await task({ title: 'Long late', status: 'todo', dueDate: daysAgo(14), startDate: daysAgo(27) })
+  await task({ title: 'Yesterday', dueDate: daysAgo(1) })
+  await task({ title: 'Due today', dueDate: daysAgo(0) })
+  await task({ title: 'Already done', status: 'done', dueDate: daysAgo(14) })
+  await task({ title: 'Undated', status: 'todo' })
+
+  const result = await run({ view: 'overdue' })
+
+  assert.strictEqual(result.period, null)
+  assert.strictEqual(result.total, 2)
+  assert.deepStrictEqual(
+    result.items.map((item: any) => [item.title, item.status, item.overdue, item.daysOverdue]),
+    [
+      ['Long late', 'todo', true, 14],
+      ['Yesterday', 'in_progress', true, 1]
+    ]
+  )
+  assert.strictEqual(result.items[0].startDate, daysAgo(27).toISOString().slice(0, 10))
+})
+
+test('planned lists the unfinished work whose dates overlap the plan week', async (t) => {
+  const { task, run } = await setup(t)
+  const dates = (startDate: string, dueDate: string) => ({ status: 'todo', startDate: day(startDate), dueDate: day(dueDate) })
+
+  // A two-week sprint in its first week: nothing of it is due yet.
+  await task({ title: 'Sprint', ...dates('2026-03-09', '2026-03-22') })
+  await task({ title: 'Spans it', ...dates('2026-03-02', '2026-03-29') })
+  await task({ title: 'Ends Monday', ...dates('2026-03-02', '2026-03-09') })
+  await task({ title: 'Starts Sunday', ...dates('2026-03-15', '2026-03-20') })
+  await task({ title: 'Due only', status: 'todo', dueDate: day('2026-03-11') })
+  await task({ title: 'Start only', status: 'todo', startDate: day('2026-03-11') })
+
+  await task({ title: 'Ended before', ...dates('2026-03-02', '2026-03-08') })
+  await task({ title: 'Starts after', ...dates('2026-03-16', '2026-03-22') })
+  await task({ title: 'Due later, no start', status: 'todo', dueDate: day('2026-03-20') })
+  await task({ title: 'Started earlier, no end', status: 'todo', startDate: day('2026-03-02') })
+  await task({ title: 'Already done', ...dates('2026-03-09', '2026-03-15'), status: 'done' })
+
+  // Reporting on 2 to 8 March, so the plan week is 9 to 15 March.
+  const result = await run({ view: 'planned', weekOf: '2026-03-04' })
+
+  assert.deepStrictEqual(result.period, { from: '2026-03-09', to: '2026-03-15' })
+  assert.deepStrictEqual(result.items.map((item: any) => item.title).sort(), [
+    'Due only', 'Ends Monday', 'Spans it', 'Sprint', 'Start only', 'Starts Sunday'
+  ])
+
+  const sprint = result.items.find((item: any) => item.title === 'Sprint')
+  assert.strictEqual(sprint.startDate, '2026-03-09')
+  assert.strictEqual(sprint.dueDate, '2026-03-22')
+
+  const due = await run({ view: 'due', weekOf: '2026-03-04' })
+  assert.ok(!due.items.some((item: any) => item.title === 'Sprint'))
+})
+
+test('a task that is not overdue carries no daysOverdue', async (t) => {
+  const { task, run } = await setup(t)
+  await task({ title: 'Under way', dueDate: day(nextWeek.lastDay) })
+  await task({ title: 'Late', dueDate: day('2020-01-01') })
+
+  const result = await run({ view: 'in_progress' })
+  const [late, underWay] = result.items
+
+  assert.ok(late.daysOverdue > 0)
+  assert.ok(!('daysOverdue' in underWay))
+  assert.strictEqual(underWay.startDate, null)
+})
