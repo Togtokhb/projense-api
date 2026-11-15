@@ -6,6 +6,8 @@ import { REPORT_ROWS, metricDefinition } from '../metrics/metric-catalog'
 import { metricsInWindow } from '../metrics/metric-window'
 import { generateSummary, saveSummary } from '../ai-summaries/summary.service'
 import { TaskRow, TaskView, readTaskView } from '../tasks/task-views'
+import { Task } from '../tasks/task.model'
+import { TaskNote } from '../../providers/types'
 import { dispatch } from './dispatcher.service'
 import {
   DigestData,
@@ -33,6 +35,7 @@ const SUMMARY_TIMEOUT_MS = 60_000
 
 /** Tasks a list names before it says how many more there are: an email, not a register. */
 const TASK_ROWS = 5
+const DAY_MS = 24 * 60 * 60 * 1000
 
 /** The window the report covers, and so the window the summary describes. */
 const SUMMARY_PERIOD_DAYS = 7
@@ -231,7 +234,9 @@ async function buildDigest (
     view,
     timeZone: fastify.config.TIMEZONE,
     now: at,
-    limit: TASK_ROWS
+    limit: TASK_ROWS,
+    // Only where a reader asks why: late work that is waiting on somebody else.
+    ...(view === 'overdue' ? { annotate: (found: Task[]) => providerNotes(fastify, scope, found) } : {})
   })
 
   const [latest, previous, evaluation, insights, integrations, completed, overdue, planned] = await Promise.all([
@@ -316,9 +321,9 @@ async function buildDigest (
       body: inLanguage(insight.body, language)
     })),
     tasks: {
-      completed: taskList(completed, fastify.config.TIMEZONE),
-      overdue: taskList(overdue, fastify.config.TIMEZONE),
-      planned: taskList(planned, fastify.config.TIMEZONE)
+      completed: taskList(completed, fastify.config.TIMEZONE, language, at),
+      overdue: taskList(overdue, fastify.config.TIMEZONE, language, at),
+      planned: taskList(planned, fastify.config.TIMEZONE, language, at)
     },
     // Filled in by the caller, once the model has been given its chance.
     summary: undefined
@@ -369,17 +374,61 @@ function stalled (
   }
 }
 
-function taskList (view: { total: number; items: TaskRow[] }, timeZone: string): DigestTaskList {
+/**
+ * What each task's own provider has to say about it, asked once per connection.
+ */
+async function providerNotes (
+  fastify: FastifyInstance,
+  scope: { orgId: Types.ObjectId; projectId: Types.ObjectId },
+  tasks: Task[]
+): Promise<Map<string, TaskNote>> {
+  const notes = new Map<string, TaskNote>()
+  if (tasks.length === 0) return notes
+
+  const integrations = await fastify.models.Integration
+    .find({ ...scope, _id: { $in: tasks.map((task) => task.integrationId) } })
+    .select('provider')
+
+  await Promise.all(integrations.map(async (integration) => {
+    const annotate = fastify.providers[integration.provider]?.annotateTasks
+    if (!annotate) return
+
+    const own = tasks.filter((task) => task.integrationId.equals(integration._id)).map((task) => task._id)
+    try {
+      const found = await annotate({ ...scope, integrationId: integration._id }, own)
+      for (const [id, note] of found) notes.set(id, note)
+    } catch (err) {
+      // A note is an extra: the report goes out without it rather than not at all.
+      fastify.log.warn({ err, projectId: scope.projectId.toHexString() }, 'the report will go out without task notes')
+    }
+  }))
+
+  return notes
+}
+
+function taskList (
+  view: { total: number; items: TaskRow[] },
+  timeZone: string,
+  language: Language,
+  at: Date
+): DigestTaskList {
   return {
     total: view.total,
-    items: view.items.map((task) => ({
-      key: task.key,
-      title: task.title,
-      completedOn: task.completedAt ? localDateKey(new Date(task.completedAt), timeZone) : undefined,
-      daysOverdue: task.daysOverdue,
-      startDate: task.startDate,
-      dueDate: task.dueDate
-    }))
+    items: view.items.map((task) => {
+      const days = task.note?.since ? Math.floor((at.getTime() - task.note.since.getTime()) / DAY_MS) : 0
+
+      return {
+        key: task.key,
+        title: task.title,
+        completedOn: task.completedAt ? localDateKey(new Date(task.completedAt), timeZone) : undefined,
+        daysOverdue: task.daysOverdue,
+        startDate: task.startDate,
+        dueDate: task.dueDate,
+        ...(task.note
+          ? { note: { label: task.note.label[language], ...(days >= 1 ? { days } : {}) } }
+          : {})
+      }
+    })
   }
 }
 

@@ -114,6 +114,17 @@ export interface MeasureInput extends IntegrationScope {
 }
 
 /**
+ * What a provider has to say about one piece of work that its status does not:
+ * that it is waiting on somebody other than whoever is doing it. The wording
+ * is the provider's own; the core prints it and knows nothing of what it means.
+ */
+export interface TaskNote {
+  label: { mn: string; en: string };
+  /** Since when, where the provider knows. */
+  since?: Date;
+}
+
+/**
  * A provider bound to a database: everything it does with its own records.
  *
  * Its collections are reached only through here, so the core never needs to
@@ -138,6 +149,11 @@ export interface ProviderRuntime<C extends ProviderClient = ProviderClient> {
    * rather than reported as zero.
    */
   measure(input: MeasureInput): Promise<Measurement[]>;
+  /**
+   * Notes on the tasks named, keyed by task id, for those it has one for.
+   * Left out by a provider with nothing of the kind to say.
+   */
+  annotateTasks?(scope: IntegrationScope, taskIds: Types.ObjectId[]): Promise<Map<string, TaskNote>>;
   /** What is held for a project, described for a person, e.g. `3 task(s)`. */
   countCollected(scope: { orgId: Types.ObjectId; projectId: Types.ObjectId }): Promise<string[]>;
   /** The agent's tools over this provider's records. */

@@ -4,6 +4,7 @@ import { Task, taskModel } from '../../modules/tasks/task.model'
 import { Client } from './records'
 import { registerModels } from './models'
 import { measure } from './metrics'
+import { taskNotes } from './task-notes'
 import { syncPlan } from './sync'
 import { listPendingApprovalsTool } from './tools/list-pending-approvals.tool'
 import { listStagesTool } from './tools/list-stages.tool'
@@ -34,6 +35,9 @@ export function createRuntime ({ db, log }: RuntimeDependencies): ProviderRuntim
     },
 
     measure: (input) => measure(models, tasks, input),
+
+    annotateTasks: ({ orgId, projectId, integrationId }, taskIds) =>
+      taskNotes(models, { orgId, projectId, integrationId }, taskIds),
 
     mcpTools: [
       listPendingApprovalsTool(models, tasks),

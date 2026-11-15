@@ -1,5 +1,6 @@
 import { Model, Types } from 'mongoose'
 import { dayBounds, localDateKey, reportWeeks } from '../../shared/time'
+import { TaskNote } from '../../providers/types'
 import { Task } from './task.model'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -14,6 +15,11 @@ export interface TaskViewOptions {
   /** Any day of the reporting week, `YYYY-MM-DD`. Omitted means the last complete one. */
   weekOf?: string;
   limit: number;
+  /**
+   * Notes on the tasks found, keyed by task id. It adds to a row and nothing
+   * else: which tasks are listed, and in what order, is decided here.
+   */
+  annotate?: (tasks: Task[]) => Promise<Map<string, TaskNote>>;
 }
 
 export type TaskRow = ReturnType<typeof taskRow>
@@ -28,7 +34,7 @@ export type TaskRow = ReturnType<typeof taskRow>
 export async function readTaskView (
   tasks: Model<Task>,
   scope: { orgId: Types.ObjectId; projectId: Types.ObjectId },
-  { view, timeZone, now, weekOf, limit }: TaskViewOptions
+  { view, timeZone, now, weekOf, limit, annotate }: TaskViewOptions
 ) {
   const today = dayBounds(now, timeZone)
   const { reporting, plan } = reportWeeks(now, timeZone, { weekOf })
@@ -74,6 +80,8 @@ export async function readTaskView (
     tasks.find(filter as never).sort(sort).limit(limit)
   ])
 
+  const notes = annotate ? await annotate(found) : undefined
+
   return {
     view,
     // Which week was read: 'due' and 'planned' look at the week after the
@@ -85,11 +93,11 @@ export async function readTaskView (
         : { from: plan.firstDay, to: plan.lastDay },
     total,
     truncated: total > limit,
-    items: found.map((task) => taskRow(task, today, timeZone))
+    items: found.map((task) => taskRow(task, today, timeZone, notes?.get(task._id.toHexString())))
   }
 }
 
-function taskRow (task: Task, today: { start: Date; key: string }, timeZone: string) {
+function taskRow (task: Task, today: { start: Date; key: string }, timeZone: string, note?: TaskNote) {
   // The same rule as the tasks_overdue metric: due before today, locally.
   const overdue = task.status !== 'done' && task.dueDate != null && task.dueDate < today.start
 
@@ -104,6 +112,7 @@ function taskRow (task: Task, today: { start: Date; key: string }, timeZone: str
     ...(overdue
       ? { daysOverdue: Math.round((dateOnly(today.key).getTime() - task.dueDate!.getTime()) / DAY_MS) }
       : {}),
+    ...(note ? { note } : {}),
     ...(task.completedAt
       ? {
           completedAt: task.completedAt.toISOString(),

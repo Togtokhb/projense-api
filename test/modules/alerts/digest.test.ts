@@ -4,6 +4,7 @@ import { build, connectLlm, resetDatabase, signIn } from '../../helper'
 import { ScriptedChatModel, Turn } from '../ai-summaries/fake-model'
 import { setChatModelFactory } from '../../../src/modules/llms/resolve'
 import { startStubProvider, StubProvider } from '../../providers/allcall-pms/stub-server'
+import { allcall } from '../../providers/allcall-pms/models'
 import { dueDigests, sendDigest } from '../../../src/modules/alerts/digest.service'
 import { dayBounds, localDateKey, reportWeeks, weekBounds } from '../../../src/shared/time'
 import { retryFailedDeliveries } from '../../../src/modules/alerts/dispatcher.service'
@@ -958,4 +959,74 @@ test('the report names the work finished, late and planned', async (t) => {
   // How late a task is, not how far along it claims to be.
   assert.ok(!/Long late.*40/.test(body))
   assert.match(html ?? '', /Long late/)
+})
+
+async function lateWorkWaiting (t: any) {
+  const context = await setup(t)
+  const { app, admin, projectId, sync, addRule, sendAt } = context
+  await sync()
+  const rule = await addRule()
+  const integration = (await app.models.Integration.findOne({ projectId }))!
+
+  const task = (title: string) => app.models.Task.create({
+    orgId: admin.organization._id,
+    projectId,
+    integrationId: integration._id,
+    source: { externalId: `noted-${title}`, externalKey: '0.2' },
+    type: 'task',
+    title,
+    status: 'in_progress',
+    isContainer: false,
+    dueDate: new Date('2020-01-01T00:00:00Z'),
+    contentHash: 'h',
+    firstSeenAt: new Date(),
+    lastSeenAt: new Date(),
+    lastChangedAt: new Date()
+  })
+  const [waiting] = await Promise.all([task('Waits on a reviewer'), task('Waits on nobody')])
+
+  await allcall(app).Action.create({
+    orgId: admin.organization._id,
+    projectId,
+    integrationId: integration._id,
+    taskId: waiting._id,
+    source: { externalId: 'noted-report', createdAt: new Date(sendAt.getTime() - 9.5 * 86_400_000) },
+    type: 'progress_reported',
+    reportedProgress: 100,
+    reviewState: 'pending',
+    attachments: [],
+    contentHash: 'a',
+    firstSeenAt: new Date(),
+    lastSeenAt: new Date(),
+    lastChangedAt: new Date()
+  })
+
+  const send = async () => {
+    await sendDigest(app, rule, sendAt)
+    return (await app.models.AlertDelivery.findOne({ subject: /^digest:/ }))!
+  }
+
+  return { app, send }
+}
+
+test('late work waiting on approval says so, and for how long', async (t) => {
+  const { send } = await lateWorkWaiting(t)
+  const { body, html } = await send()
+
+  assert.match(body, /Waits on a reviewer — \d+ хоног \(9 хоног Батлалт хүлээж байна\)/)
+  assert.match(body, /Waits on nobody — \d+ хоног\n/)
+  assert.match(html ?? '', /\(9 хоног Батлалт хүлээж байна\)/)
+})
+
+test('a provider that cannot say what is waiting does not take the report with it', async (t) => {
+  const { app, send } = await lateWorkWaiting(t)
+  const runtime = app.providers.allcall_pms
+  const original = runtime.annotateTasks
+  runtime.annotateTasks = async () => { throw new Error('unreachable') }
+  t.after(() => { runtime.annotateTasks = original })
+
+  const { body } = await send()
+
+  assert.match(body, /Waits on a reviewer — \d+ хоног\n/)
+  assert.ok(!body.includes('Батлалт хүлээж байна'))
 })

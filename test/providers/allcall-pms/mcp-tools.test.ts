@@ -231,3 +231,34 @@ test('list_actions says when the week holds more than it returned', async (t) =>
   assert.strictEqual(result.truncated, true)
   assert.deepStrictEqual(result.items.map((entry: any) => entry.comment), ['01', '02'])
 })
+
+test('late work is marked as waiting on approval, from the earliest report nobody has decided on', async (t) => {
+  const { app, scope, task, report } = await setup(t)
+  const [waiting, decided, quiet, gone, elsewhere] = await Promise.all([task(), task(), task(), task(), task()])
+
+  await report(waiting, { reviewState: 'pending', createdAt: at('2026-03-05T02:00:00Z') })
+  await report(waiting, { reviewState: 'pending', createdAt: at('2026-03-03T02:00:00Z') })
+  await report(decided, { reviewState: 'accepted' })
+  await report(decided, { reviewState: 'rejected' })
+  await report(gone, { reviewState: 'pending', missingSince: new Date() })
+  await report(elsewhere, { reviewState: 'pending', integrationId: new Types.ObjectId() })
+
+  const notes = await app.providers.allcall_pms.annotateTasks!(
+    scope,
+    [waiting, decided, quiet, gone, elsewhere].map((item) => item._id)
+  )
+
+  assert.deepStrictEqual([...notes.keys()], [waiting._id.toHexString()])
+  const note = notes.get(waiting._id.toHexString())!
+  assert.strictEqual(note.label.mn, 'Батлалт хүлээж байна')
+  assert.strictEqual(note.since?.toISOString(), '2026-03-03T02:00:00.000Z')
+})
+
+test('a waiting report on a task that was not asked about is not returned', async (t) => {
+  const { app, scope, task, report } = await setup(t)
+  const [asked, other] = await Promise.all([task(), task()])
+  await report(other, { reviewState: 'pending' })
+
+  assert.strictEqual((await app.providers.allcall_pms.annotateTasks!(scope, [asked._id])).size, 0)
+  assert.strictEqual((await app.providers.allcall_pms.annotateTasks!(scope, [])).size, 0)
+})

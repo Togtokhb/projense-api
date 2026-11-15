@@ -298,3 +298,26 @@ test('a task name from the source cannot break out of the markup', async () => {
   assert.ok(!html.includes('"><b>'))
   assert.match(html, /&lt;img src=x onerror=1&gt;/)
 })
+
+test('late work waiting on somebody else says who, beside how late it is', async () => {
+  const [first, second] = TASKS!.overdue.items
+  const tasks = {
+    ...TASKS!,
+    overdue: {
+      total: 2,
+      items: [
+        { ...first, note: { label: 'Батлалт хүлээж байна', days: 9 } },
+        { ...second, note: { label: 'Батлалт хүлээж байна' } }
+      ]
+    }
+  }
+
+  assert.match(digestHtml(data({ tasks })), /14 хоног \(9 хоног Батлалт хүлээж байна\)/)
+  assert.match(digestText(data({ tasks })), /RBAC — 3 хоног \(Батлалт хүлээж байна\)/)
+
+  const english = { ...tasks.overdue.items[0], note: { label: 'Awaiting approval', days: 9 } }
+  assert.match(
+    digestText(data({ language: 'en', tasks: { ...tasks, overdue: { total: 1, items: [english] } } })),
+    /14 days \(Awaiting approval, 9 days\)/
+  )
+})

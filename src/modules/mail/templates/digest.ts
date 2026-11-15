@@ -36,6 +36,8 @@ export interface DigestTask {
   /** The local day it was finished, `YYYY-MM-DD`. */
   completedOn?: string;
   daysOverdue?: number;
+  /** Why it has not moved, in the provider's own words, and for how many days. */
+  note?: { label: string; days?: number };
   startDate?: string | null;
   dueDate?: string | null;
 }
@@ -96,6 +98,7 @@ const TEXT = {
     planned: 'Энэ долоо хоногт төлөвлөсөн',
     plannedNone: 'Төлөвлөсөн ажил алга.',
     overdueBy: (days: number) => `${days} хоног`,
+    waiting: (label: string, days?: number) => days === undefined ? `(${label})` : `(${days} хоног ${label})`,
     moreTasks: (count: number) => `бусад ${count} ажил`,
     summary: 'Товч дүгнэлт',
     hours: 'ц',
@@ -129,6 +132,8 @@ const TEXT = {
     planned: 'Planned this week',
     plannedNone: 'Nothing is planned.',
     overdueBy: (days: number) => days === 1 ? '1 day' : `${days} days`,
+    waiting: (label: string, days?: number) =>
+      days === undefined ? `(${label})` : `(${label}, ${days === 1 ? '1 day' : `${days} days`})`,
     moreTasks: (count: number) => `and ${count} more`,
     summary: 'In short',
     hours: 'h',
@@ -197,7 +202,13 @@ function taskLists (data: DigestData, t: typeof TEXT['mn']): TaskSection[] {
       title: t.overdue,
       none: t.overdueNone,
       list: tasks.overdue,
-      note: (task) => ({ text: task.daysOverdue === undefined ? '' : t.overdueBy(task.daysOverdue), warn: true })
+      note: (task) => ({
+        text: [
+          task.daysOverdue === undefined ? '' : t.overdueBy(task.daysOverdue),
+          task.note ? t.waiting(task.note.label, task.note.days) : ''
+        ].filter(Boolean).join(' '),
+        warn: true
+      })
     },
     {
       title: t.planned,
