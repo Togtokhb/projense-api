@@ -536,6 +536,7 @@ test('a provider tool reaches this server only when it asks to', async (t) => {
   // stands at 21% — and none of them can become evidence.
   assert.ok(!names.includes('list_tasks'))
   assert.ok(!names.includes('list_stages'))
+  assert.ok(!names.includes('list_actions'))
 
   // And the one that asked for it is still here.
   assert.ok(names.includes('list_pending_approvals'))

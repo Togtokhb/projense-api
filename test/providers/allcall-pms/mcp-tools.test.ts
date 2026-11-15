@@ -115,3 +115,119 @@ test('list_stages gives each phase its progress, its tasks and whether it is und
   assert.deepStrictEqual(stages[0].tasks, { total: 2, done: 1, inProgress: 1, todo: 0, overdue: 1 })
   assert.deepStrictEqual(stages[2].tasks, { total: 0, done: 0, inProgress: 0, todo: 0, overdue: 0 })
 })
+
+// Monday 2 to Sunday 8 March 2026 in Ulaanbaatar, which is UTC+8.
+const WEEK = { weekOf: '2026-03-04' }
+const at = (iso: string) => new Date(iso)
+
+test('list_actions lists what was reported in the week and what was decided in it', async (t) => {
+  const { task, report, run } = await setup(t)
+  const waiting = await task({ title: 'RBAC' })
+  const closed = await task({ title: 'Role', status: 'done' })
+  const returned = await task({ title: 'MFA' })
+
+  await report(waiting, {
+    createdAt: at('2026-03-03T02:00:00Z'),
+    reportedProgress: 70,
+    reviewState: 'pending',
+    comment: 'Half of the rules',
+    author: { name: 'Uranchimeg', organization: 'ALLCALL' },
+    attachments: [{ name: 'rules.pdf' }]
+  })
+  // Reported the week before, accepted in this one.
+  await report(closed, {
+    createdAt: at('2026-02-26T02:00:00Z'),
+    resolvedAt: at('2026-03-02T02:00:00Z'),
+    reviewer: { name: 'Bold' }
+  })
+  await report(returned, {
+    createdAt: at('2026-03-04T02:00:00Z'),
+    resolvedAt: at('2026-03-05T02:00:00Z'),
+    reviewState: 'rejected',
+    reviewer: { name: 'Bold' },
+    reviewComment: 'No test evidence'
+  })
+  await report(returned, { createdAt: at('2026-03-06T02:00:00Z'), type: 'comment', reviewState: 'none', comment: 'Evidence added' })
+  // Reported and decided outside the week.
+  await report(closed, { createdAt: at('2026-02-20T02:00:00Z'), resolvedAt: at('2026-02-21T02:00:00Z') })
+  await report(waiting, { createdAt: at('2026-03-10T02:00:00Z'), reviewState: 'pending' })
+
+  const result = await run('list_actions', WEEK)
+
+  assert.deepStrictEqual(result.period, { from: '2026-03-02', to: '2026-03-08' })
+  assert.strictEqual(result.total, 4)
+  assert.strictEqual(result.truncated, false)
+  assert.deepStrictEqual(
+    result.items.map((item: any) => [item.task, item.state, item.reportedInWeek, item.decidedInWeek]),
+    [
+      ['Role', 'accepted', false, true],
+      ['RBAC', 'pending', true, false],
+      ['MFA', 'rejected', true, true],
+      ['MFA', 'none', true, false]
+    ]
+  )
+
+  const [accepted, pending, rejected, comment] = result.items
+  assert.strictEqual(accepted.taskStatus, 'done')
+  assert.strictEqual(accepted.decidedBy, 'Bold')
+  assert.strictEqual(accepted.waitedHours, 96)
+
+  assert.strictEqual(pending.claimsProgress, 70)
+  assert.strictEqual(pending.reportedBy, 'Uranchimeg')
+  assert.deepStrictEqual(pending.attachments, ['rules.pdf'])
+  assert.strictEqual(pending.decidedAt, null)
+  // Still waiting, so measured to now rather than left blank.
+  assert.ok(pending.waitedHours > 0)
+
+  assert.strictEqual(rejected.decisionComment, 'No test evidence')
+  assert.strictEqual(rejected.waitedHours, 24)
+
+  assert.strictEqual(comment.type, 'comment')
+  assert.strictEqual(comment.waitedHours, null)
+})
+
+test('list_actions counts a week from local midnight on Monday', async (t) => {
+  const { task, report, run } = await setup(t)
+  const item = await task()
+
+  // 23:30 on Sunday 1 March and 00:30 on Monday 2 March in Ulaanbaatar.
+  await report(item, { createdAt: at('2026-03-01T15:30:00Z'), comment: 'before' })
+  await report(item, { createdAt: at('2026-03-01T16:30:00Z'), comment: 'after' })
+
+  const result = await run('list_actions', WEEK)
+  const earlier = await run('list_actions', { weekOf: '2026-03-01' })
+
+  assert.deepStrictEqual(result.items.map((entry: any) => entry.comment), ['after'])
+  assert.deepStrictEqual(earlier.items.map((entry: any) => entry.comment), ['before'])
+})
+
+test('list_actions leaves out other connections and entries the source no longer returns', async (t) => {
+  const { scope, models, task, report, run } = await setup(t)
+  const item = await task()
+  const inWeek = at('2026-03-03T02:00:00Z')
+
+  await report(item, { createdAt: inWeek, comment: 'ours' })
+  await report(item, { createdAt: inWeek, comment: 'gone', missingSince: new Date() })
+  await report(item, { createdAt: inWeek, comment: 'other connection', integrationId: new Types.ObjectId() })
+  await report(item, { createdAt: inWeek, comment: 'other project', projectId: new Types.ObjectId() })
+
+  const result = await run('list_actions', WEEK)
+
+  assert.deepStrictEqual(result.items.map((entry: any) => entry.comment), ['ours'])
+  assert.strictEqual(await models.Action.countDocuments({ orgId: scope.orgId }), 4)
+})
+
+test('list_actions says when the week holds more than it returned', async (t) => {
+  const { task, report, run } = await setup(t)
+  const item = await task()
+
+  for (const hour of ['01', '02', '03']) {
+    await report(item, { createdAt: at(`2026-03-03T${hour}:00:00Z`), comment: hour })
+  }
+
+  const result = await run('list_actions', { ...WEEK, limit: 2 })
+
+  assert.strictEqual(result.total, 3)
+  assert.strictEqual(result.truncated, true)
+  assert.deepStrictEqual(result.items.map((entry: any) => entry.comment), ['01', '02'])
+})

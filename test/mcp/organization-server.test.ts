@@ -63,6 +63,7 @@ test('every tool but list_projects asks for a project, and none for an organizat
     'get_metric_series',
     'get_project_overview',
     'get_report_period',
+    'list_actions',
     'list_insights',
     'list_pending_approvals',
     'list_projects',
@@ -102,7 +103,7 @@ test('a provider\'s tools are offered only to an organization connected to it', 
 
   // `list_tasks` is not among them: work by name is a question every tracker
   // answers, so the core answers it for any organization.
-  for (const name of ['list_pending_approvals', 'list_stages']) {
+  for (const name of ['list_pending_approvals', 'list_stages', 'list_actions']) {
     assert.ok(!tools.some((tool: any) => tool.name === name), name)
   }
   assert.ok(tools.some((tool: any) => tool.name === 'list_tasks'))

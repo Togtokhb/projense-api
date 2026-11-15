@@ -7,6 +7,7 @@ import { measure } from './metrics'
 import { syncPlan } from './sync'
 import { pendingApprovalsTool } from './tools/pending-approvals.tool'
 import { listStagesTool } from './tools/list-stages.tool'
+import { listActionsTool } from './tools/list-actions.tool'
 
 /** AllCall bound to a database: its records, and everything done with them. */
 export function createRuntime ({ db, log }: RuntimeDependencies): ProviderRuntime<Client> {
@@ -36,7 +37,8 @@ export function createRuntime ({ db, log }: RuntimeDependencies): ProviderRuntim
 
     mcpTools: [
       pendingApprovalsTool(models, tasks),
-      listStagesTool(models, tasks)
+      listStagesTool(models, tasks),
+      listActionsTool(models, tasks)
     ],
 
     /**
