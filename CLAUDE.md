@@ -261,6 +261,30 @@ Assume the working tree may contain user changes.
 
 Never overwrite user work without explicit permission.
 
+### Commits
+
+Commit only when asked. Never push.
+
+- **Format:** `<type>(<scope>): <subject>` (Conventional Commits).
+- **Types:**
+  - `feat`: add a new feature
+  - `fix`: fix a bug
+  - `refactor`: restructure code without changing behavior
+  - `docs`: update documentation, including `CLAUDE.md`
+  - `style`: formatting only (`yarn lint:fix`, whitespace)
+  - `test`: add or update tests
+  - `chore`: update configs, dependencies, or build tasks
+- **Scope** is the module name shared by `src/modules/<name>` and
+  `src/routes/<name>` (`tasks`, `projects`, `auth`, …), or `mcp`, `cli`,
+  `plugins`, `providers`, `shared`. Omit it when the change spans several.
+- **Rules:**
+  - Write `<subject>` in English, imperative mood (_add_, _fix_, _update_),
+    lowercase first letter (code identifiers keep their case), no trailing period.
+  - One logical change per commit.
+  - Never commit until the Tester, Reviewer, and (when relevant) Security
+    gates in §5 have passed.
+  - No `Co-Authored-By` line.
+
 ---
 
 ## 12. Definition of Done
