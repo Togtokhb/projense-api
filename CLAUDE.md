@@ -24,10 +24,8 @@ The main Claude Code session acts as the orchestrator unless a specific subagent
 
 **Commands** — this repository uses `yarn`.
 
-- `yarn dev` — watch mode.
 - `yarn test` — lint, build, type-check the tests, then run them with coverage. Four steps, so it is slow.
 - `node --test -r ts-node/register test/<file>.test.ts` — one test file, no build. It skips the type-check; §9 says when to run `yarn test`.
-- `yarn lint` / `yarn lint:fix`
 - `yarn openapi` — rewrites `../projense-ui/openapi.json`. Run it whenever a response schema changes, or the interface keeps generating types from a stale file.
 - `yarn invite-organization` — the only way an organization is created.
 
@@ -41,37 +39,11 @@ CLI commands build first and run from `dist/`.
 
 ## 3. Core Principles
 
-### Keep changes small
-
-Prefer small, focused changes over large rewrites.
-
 Do not modify unrelated files.
-
-Do not introduce abstractions unless they solve a real problem.
-
-### Understand before changing
-
-Before modifying code:
-
-1. Inspect the relevant files.
-2. Understand existing architecture and conventions.
-3. Search for existing implementations.
-4. Identify dependencies and side effects.
-5. Then make the smallest appropriate change.
 
 Never blindly rewrite existing code.
 
-### Follow existing conventions
-
-Prefer existing:
-
-- naming conventions
-- project structure
-- libraries
-- utilities
-- patterns
-- error handling
-- testing conventions
+Do not introduce abstractions unless they solve a real problem.
 
 Do not introduce a new library when an existing dependency already solves the problem.
 
@@ -180,40 +152,11 @@ Do not skip a failed gate.
 
 ## 6. Requirements
 
-Before implementing a feature, identify:
-
-- What is being requested?
-- What is explicitly NOT requested?
-- Which existing behavior must remain unchanged?
-- Which files/modules are likely affected?
-- What are the edge cases?
-- What tests prove the feature works?
-
 If requirements are ambiguous and the ambiguity affects architecture or behavior, ask for clarification instead of guessing.
 
 ---
 
 ## 7. Code Quality
-
-Prefer:
-
-- readable code
-- explicit behavior
-- small functions
-- cohesive modules
-- predictable error handling
-- typed interfaces where the project uses types
-- existing project patterns
-
-Avoid:
-
-- unnecessary abstractions
-- premature optimization
-- duplicate implementations
-- dead code
-- commented-out code
-- speculative features
-- unrelated refactors
 
 ### Comments
 
