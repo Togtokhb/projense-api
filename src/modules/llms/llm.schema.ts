@@ -5,8 +5,7 @@ const ProviderEnum = Type.Union(LLM_PROVIDERS.map((provider) => Type.Literal(pro
 
 export const CreateLlmBody = Type.Object({
   provider: ProviderEnum,
-  /** Omitted means the provider's default. */
-  model: Type.Optional(Type.String({ minLength: 2, maxLength: 100 })),
+  model: Type.String({ minLength: 2, maxLength: 100 }),
   apiKey: Type.String({ minLength: 8, maxLength: 400 })
 }, { additionalProperties: false })
 export type CreateLlmBody = Static<typeof CreateLlmBody>
@@ -46,8 +45,7 @@ export const LlmCatalogResponse = Type.Object({
   items: Type.Array(Type.Object({
     provider: ProviderEnum,
     label: Type.String(),
-    defaultModel: Type.String(),
-    suggestedModels: Type.Array(Type.String())
+    defaultModel: Type.String()
   }))
 })
 

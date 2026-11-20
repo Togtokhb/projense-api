@@ -59,8 +59,7 @@ export async function createLlmConnection (
   orgId: string,
   body: CreateLlmBody
 ) {
-  const definition = llmProviderDefinition(body.provider)
-  const model = body.model ?? definition.defaultModel
+  const { model } = body
 
   await assertKeyWorks(fastify, { provider: body.provider, model, apiKey: body.apiKey })
 
@@ -230,8 +229,7 @@ export function llmCatalog () {
       return {
         provider,
         label: definition.label,
-        defaultModel: definition.defaultModel,
-        suggestedModels: definition.suggestedModels
+        defaultModel: definition.defaultModel
       }
     })
   }

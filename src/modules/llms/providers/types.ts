@@ -19,7 +19,5 @@ export interface CreateModelOptions {
 export interface LlmProviderDefinition {
   label: string;
   defaultModel: string;
-  /** Shown when choosing a model; not a restriction. */
-  suggestedModels: string[];
   create(options: CreateModelOptions): Promise<BaseChatModel>;
 }

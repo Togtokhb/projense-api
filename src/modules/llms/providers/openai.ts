@@ -4,7 +4,6 @@ import { CreateModelOptions, LlmProviderDefinition } from './types'
 const openai: LlmProviderDefinition = {
   label: 'OpenAI',
   defaultModel: 'gpt-4o',
-  suggestedModels: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1'],
 
   async create (options: CreateModelOptions): Promise<BaseChatModel> {
     const { ChatOpenAI } = await import('@langchain/openai')

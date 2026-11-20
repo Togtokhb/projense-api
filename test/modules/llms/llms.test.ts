@@ -33,7 +33,7 @@ async function setup (t: any) {
   return { app, admin }
 }
 
-const CLAUDE = { provider: 'claude', apiKey: 'sk-ant-api03-secret-value-4f2a' }
+const CLAUDE = { provider: 'claude', model: 'claude-sonnet-5', apiKey: 'sk-ant-api03-secret-value-4f2a' }
 
 test('a connection is stored with the end of its key, never the key itself', async (t) => {
   const { app, admin } = await setup(t)
@@ -45,7 +45,6 @@ test('a connection is stored with the end of its key, never the key itself', asy
   const body = JSON.parse(res.payload)
   assert.strictEqual(body.provider, 'claude')
   assert.strictEqual(body.label, 'Anthropic Claude')
-  // No model given, so the provider's default is used.
   assert.strictEqual(body.model, 'claude-sonnet-5')
   // Every key from a provider starts the same way, so the end is the part that
   // identifies which one is installed.
@@ -88,6 +87,21 @@ test('the key is proven against the model it will be used with', async (t) => {
     model: 'claude-opus-5',
     apiKey: 'sk-ant-api03-secret-value-4f2a'
   }])
+})
+
+test('a connection must name its model', async (t) => {
+  const { app, admin } = await setup(t)
+  stubProvider(t)
+
+  const res = await app.inject({
+    url: '/api/llms',
+    method: 'POST',
+    headers: admin.headers,
+    payload: { provider: 'claude', apiKey: CLAUDE.apiKey }
+  })
+
+  assert.strictEqual(res.statusCode, 400)
+  assert.strictEqual(await app.models.Llm.countDocuments(), 0)
 })
 
 test('the same provider and model cannot be connected twice', async (t) => {
@@ -197,7 +211,8 @@ test('the catalog lists what can be connected', async (t) => {
 
   const providers = JSON.parse(res.payload).items
   assert.deepStrictEqual(providers.map((entry: any) => entry.provider).sort(), ['claude', 'openai'])
-  assert.ok(providers.every((entry: any) => entry.defaultModel && entry.suggestedModels.length > 0))
+  assert.ok(providers.every((entry: any) => entry.defaultModel))
+  assert.ok(providers.every((entry: any) => !('suggestedModels' in entry)))
 })
 
 test('only an administrator may connect, rotate or remove a model', async (t) => {

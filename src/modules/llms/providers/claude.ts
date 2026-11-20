@@ -4,7 +4,6 @@ import { CreateModelOptions, LlmProviderDefinition } from './types'
 const claude: LlmProviderDefinition = {
   label: 'Anthropic Claude',
   defaultModel: 'claude-sonnet-5',
-  suggestedModels: ['claude-sonnet-5', 'claude-opus-5', 'claude-haiku-4-5-20251001'],
 
   async create (options: CreateModelOptions): Promise<BaseChatModel> {
     // Imported here rather than at module load, so a provider nobody uses is

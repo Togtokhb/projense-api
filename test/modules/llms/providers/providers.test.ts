@@ -30,32 +30,6 @@ test('no adapter sets a temperature', async () => {
       undefined,
       `${provider} sets a temperature (${String(model.temperature)})`
     )
-  }
-})
-
-test('every suggested model is built the same way', async () => {
-  for (const provider of LLM_PROVIDERS) {
-    const definition = llmProviderDefinition(provider)
-
-    for (const name of definition.suggestedModels) {
-      const model = await definition.create({ model: name, apiKey: 'sk-not-a-real-key' }) as
-        unknown as Record<string, unknown>
-
-      // A model on this list is one an administrator is invited to choose, so
-      // none of them may be built with something it will refuse.
-      assert.strictEqual(model.temperature, undefined, `${provider}/${name}`)
-      assert.ok(model.maxTokens, `${provider}/${name} has no token ceiling`)
-    }
-  }
-})
-
-test('the default model is one of the suggestions', async () => {
-  for (const provider of LLM_PROVIDERS) {
-    const definition = llmProviderDefinition(provider)
-
-    assert.ok(
-      definition.suggestedModels.includes(definition.defaultModel),
-      `${provider} defaults to a model it does not suggest`
-    )
+    assert.ok(model.maxTokens, `${provider} has no token ceiling`)
   }
 })
