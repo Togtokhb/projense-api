@@ -1,0 +1,40 @@
+name: projense
+
+# Local stack: the API and MongoDB. Create `.env` from `.env.example` first.
+#   docker compose up -d --build
+
+services:
+  api:
+    build: .
+    image: projense-api:local
+    restart: unless-stopped
+    env_file:
+      - .env
+    # The API always listens on 3000 inside the container; `PORT` from `.env`
+    # only chooses the host port it is published on.
+    environment:
+      PORT: 3000
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    # Published on loopback only, so host tests can reach it. Set
+    # MONGO_HOST_PORT when a mongod already listens on 27017.
+    ports:
+      - "127.0.0.1:${MONGO_HOST_PORT:-27017}:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+volumes:
+  mongo-data:

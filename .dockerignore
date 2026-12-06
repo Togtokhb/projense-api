@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+.claude
+.vscode
+.DS_Store
+node_modules
+dist
+coverage
+test
+*.log
+Dockerfile
+docker-compose.yml
+.dockerignore
