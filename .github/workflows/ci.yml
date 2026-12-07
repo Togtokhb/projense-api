@@ -1,11 +1,12 @@
 name: CI
 
-# Runs on every push and pull request. Only pushes to main reach the deploy
+# Runs on every push and pull request. Only version tags (v*) reach the deploy
 # job, and only after the test and docker jobs have passed.
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
@@ -78,7 +79,7 @@ jobs:
   deploy:
     name: Deploy to EC2
     needs: [test, docker]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Secrets and an optional approval gate live on this environment.
