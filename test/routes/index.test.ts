@@ -3,7 +3,9 @@ import * as assert from 'node:assert'
 import { build } from '../helper'
 
 test('root route describes the service', async (t) => {
-  const app = await build(t)
+  // Asked for explicitly: the default is off, and a local .env turns it on,
+  // so without this the test passes on a developer machine and fails in CI.
+  const app = await build(t, { DOCS_ENABLED: 'true' })
 
   const res = await app.inject({ url: '/api/' })
 
