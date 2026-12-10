@@ -26,7 +26,7 @@ The main session acts as the orchestrator unless a specific subagent is explicit
 
 - `yarn test` — lint, build, type-check the tests, then run them with coverage. Four steps, so it is slow.
 - `node --test -r ts-node/register test/<file>.test.ts` — one test file, no build. It skips the type-check; §9 says when to run `yarn test`.
-- `yarn openapi` — rewrites `../projense-ui/openapi.json`. Run it whenever a response schema changes, or the interface keeps generating types from a stale file.
+- `yarn openapi` — rewrites `../projense-ui/openapi.json`. Run it whenever a response schema changes (see the `api-schema-change` skill).
 - `yarn invite-organization` — the only way an organization is created.
 
 CLI commands build first and run from `dist/`.
@@ -198,37 +198,7 @@ Prefer testing:
 
 Do not write tests that merely reproduce implementation details unless necessary.
 
-### Running tests
-
-- While working, run only the file that covers the change:
-  `node --test -r ts-node/register test/<file>.test.ts`.
-  Narrow to one test with `--test-name-pattern="<name>"`.
-- After a failure, re-run only the failing file or test, never the suite.
-- Run `yarn test` once, at the end, before calling the work done. Do not run
-  it earlier unless asked.
-
-### Output
-
-- Pipe long output through a filter, e.g. `yarn test 2>&1 | tail -40`.
-- Report results in one to three lines: passed and failed counts and the
-  names of failing tests. Do not paste raw output or passing tests.
-- If the output is cut off, re-run with a narrower scope.
-
-### Fixing failures
-
-- Read the first failure before changing code. Fix one failure at a time.
-- Do not re-run without a change in between.
-- A MongoDB connection error is the environment, not the code: check
-  `127.0.0.1:27017` first.
-- If the same test fails three times in a row, stop and explain what was tried.
-
-### Writing tests
-
-- Keep tests small and focused. No network calls, sleeps, or large fixtures
-  unless the behavior requires them.
-- Mock external providers (AllCall, GitLab, LLM calls). MongoDB is not mocked:
-  tests use the real test database.
-- Do not duplicate existing coverage.
+Test running, output, failure handling and test writing rules: see the `run-tests` skill (`.claude/skills/run-tests/`).
 
 ---
 
@@ -261,29 +231,7 @@ Assume the working tree may contain user changes.
 
 Never overwrite user work without explicit permission.
 
-### Commits
-
-Commit only when asked. Never push.
-
-- **Format:** `<type>(<scope>): <subject>` (Conventional Commits).
-- **Types:**
-  - `feat`: add a new feature
-  - `fix`: fix a bug
-  - `refactor`: restructure code without changing behavior
-  - `docs`: update documentation, including `AGENTS.md` and `CLAUDE.md`
-  - `style`: formatting only (`yarn lint:fix`, whitespace)
-  - `test`: add or update tests
-  - `chore`: update configs, dependencies, or build tasks
-- **Scope** is the module name shared by `src/modules/<name>` and
-  `src/routes/<name>` (`tasks`, `projects`, `auth`, …), or `mcp`, `cli`,
-  `plugins`, `providers`, `shared`. Omit it when the change spans several.
-- **Rules:**
-  - Write `<subject>` in English, imperative mood (_add_, _fix_, _update_),
-    lowercase first letter (code identifiers keep their case), no trailing period.
-  - One logical change per commit.
-  - Never commit until the Tester, Reviewer, and (when relevant) Security
-    gates in §5 have passed.
-  - No `Co-Authored-By` line.
+Commit format, types, scopes and rules: see the `commit` skill (`.claude/skills/commit/`). Commit only when asked. Never push.
 
 ---
 
@@ -302,24 +250,4 @@ A feature is considered done only when:
 
 ## 13. Final Response
 
-When work is complete, report:
-
-### Changed
-
-What was implemented.
-
-### Tested
-
-Which tests/checks were run and their result.
-
-### Review
-
-Important review findings.
-
-### Security
-
-Whether security review was required and its result.
-
-### Notes
-
-Any remaining limitations, assumptions, or follow-up work.
+When work is complete, report Changed, Tested, Review, Security and Notes: see the `final-report` skill (`.claude/skills/final-report/`).
