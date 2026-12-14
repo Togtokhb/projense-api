@@ -9,14 +9,14 @@
   "scripts": {
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "test": "npm run lint && npm run build:ts && tsc -p test/tsconfig.json && c8 node --test --test-concurrency=4 -r ts-node/register \"test/**/*.ts\"",
-    "start": "npm run build:ts && fastify start --options -l info dist/app.js",
+    "start": "yarn build:ts && fastify start --options -l info dist/app.js",
     "build:ts": "tsc",
     "watch:ts": "tsc -w",
-    "dev": "npm run build:ts && concurrently -k -p \"[{name}]\" -n \"TypeScript,App\" -c \"yellow.bold,cyan.bold\" \"npm:watch:ts\" \"npm:dev:start\"",
+    "dev": "yarn build:ts && concurrently -k -p \"[{name}]\" -n \"TypeScript,App\" -c \"yellow.bold,cyan.bold\" \"yarn:watch:ts\" \"yarn:dev:start\"",
     "dev:start": "fastify start --options --ignore-watch=.ts$ -w -l info -P dist/app.js",
-    "invite-organization": "npm run build:ts && node dist/cli/invite-organization.js",
-    "openapi": "npm run build:ts && node dist/cli/openapi.js"
+    "test": "yarn lint && yarn build:ts && tsc -p test/tsconfig.json && c8 node --test --test-concurrency=4 -r ts-node/register \"test/**/*.ts\"",
+    "invite-organization": "yarn build:ts && node dist/cli/invite-organization.js",
+    "openapi": "yarn build:ts && node dist/cli/openapi.js"
   },
   "keywords": [],
   "author": "",
