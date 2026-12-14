@@ -127,7 +127,7 @@ jobs:
           {
             echo "DEPLOY_PATH='$DEPLOY_PATH'"
             echo "SOURCE_URI='$SOURCE_URI'"
-            cat deploy.sh
+            cat scripts/deploy-ec2.sh
           } > "$RUNNER_TEMP/command.sh"
           jq -Rs '{commands: [.]}' "$RUNNER_TEMP/command.sh" > "$RUNNER_TEMP/params.json"
 
