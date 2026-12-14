@@ -16,7 +16,8 @@
     "dev:start": "fastify start --options --ignore-watch=.ts$ -w -l info -P dist/app.js",
     "test": "yarn lint && yarn build:ts && tsc -p test/tsconfig.json && c8 node --test --test-concurrency=4 -r ts-node/register \"test/**/*.ts\"",
     "invite-organization": "yarn build:ts && node dist/cli/invite-organization.js",
-    "openapi": "yarn build:ts && node dist/cli/openapi.js"
+    "openapi": "yarn build:ts && node dist/cli/openapi.js",
+    "release": "bash scripts/release.sh"
   },
   "keywords": [],
   "author": "",
