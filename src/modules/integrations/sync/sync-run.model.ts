@@ -40,7 +40,12 @@ const syncRunSchema = new Schema<SyncRun>(
     errors: [{ scope: String, message: String }],
     warnings: [{ scope: String, message: String }]
   },
-  { collection: 'sync_runs' }
+  {
+    collection: 'sync_runs',
+    // `errors` is a stored field and part of the public API; renaming it would
+    // need a data migration. It is only read and written as a plain path.
+    suppressReservedKeysWarning: true
+  }
 )
 
 syncRunSchema.index({ orgId: 1, integrationId: 1, startedAt: -1 })
