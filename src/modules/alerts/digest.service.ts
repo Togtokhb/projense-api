@@ -197,9 +197,8 @@ async function refreshSummary (
     await saveSummary(fastify, scope, generated, generated.language, SUMMARY_PERIOD_DAYS)
 
     if (!generated.validated) {
-      // Kept, so the failure can be looked at, but the report will leave it
-      // out: an unverified figure in front of an executive is the one outcome
-      // worth losing a summary to avoid.
+      // Kept and still sent: latestSummaryFor does not filter on `validated`,
+      // so this warning is the only trace that the report carries one.
       fastify.log.warn(
         { projectId: project._id.toHexString() },
         'the summary for this report could not be verified against measurements'
