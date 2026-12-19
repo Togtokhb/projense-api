@@ -55,6 +55,9 @@ Before creating a plan, inspect:
 - Any agent/MCP tooling if the change exposes tools to an AI agent
 - Existing tests under the test directory for the same domain
 - Environment example files for required variables
+- `docs/decisions/` for decisions the change must respect
+
+If the plan makes or changes an architectural decision, add a `## Decision Record` section to the plan: the ADR number and title (new or existing), and a draft of its Context, Decision, Alternatives and Consequences. The Developer writes the file.
 
 Search for similar functionality before proposing new code. Cite exact `path:line` locations for the code you reference.
 

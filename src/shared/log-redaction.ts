@@ -1,22 +1,9 @@
 import { FastifyRequest } from 'fastify'
 
 /**
- * The request path with every token in it replaced.
- *
- * A link emailed to somebody carries its proof in the path — a password reset,
- * an invitation, the address at the bottom of a report that stops it being
- * sent. Fastify's own serializer logs `req.url` as it arrived, so without this
- * every one of those credentials is written to the application log at `info`,
- * which is the level this runs at. The audit log already refuses to store them
- * for exactly that reason; the log beside it should not be the way they get
- * out.
- *
- * Driven by the parameter's name rather than a list of routes. A list goes
- * stale the first time somebody adds a route, and the failure is silent: a
- * working credential in a log file, noticed by nobody.
- *
- * What stays: the route, and every other parameter. An id is what makes a log
- * line useful when something goes wrong, and an id is not a credential.
+ * The request path with every `*token*` parameter replaced, so emailed links
+ * never put a working credential in the log. Keyed by name, not by route.
+ * Decision: docs/decisions/0009-redact-tokens-by-parameter-name.md
  */
 export function maskTokensInUrl (request: FastifyRequest): string {
   const params = request.params as Record<string, unknown> | undefined

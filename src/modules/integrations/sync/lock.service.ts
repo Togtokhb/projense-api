@@ -2,20 +2,9 @@ import { FastifyInstance } from 'fastify'
 import { Types } from 'mongoose'
 
 /**
- * A sync must not overlap with itself on one connection.
- *
- * A provider reads what is already stored before deciding what is new or
- * missing, so two runs against the same connection disagree with each other:
- * both call the same record new, and a run that fetched a short list marks
- * records the other just refreshed as missing.
- *
- * The claim is a single-document update, which MongoDB performs atomically —
- * two callers race, one wins, and no external lock service is involved.
- *
- * The instant a claim was stamped is also the proof of holding it. Releasing
- * without checking would mean a run that had already lost its claim to a stale
- * takeover unlocked the connection for whoever took it over, letting a third
- * run start beside the second — the exact overlap described above.
+ * A sync must not overlap with itself on one connection; the claim is one
+ * atomic update, and its timestamp is the proof needed to release it.
+ * Decision: docs/decisions/0008-sync-lock-via-atomic-mongo-update.md
  */
 
 /** A claim older than this is treated as abandoned by a crashed process. */

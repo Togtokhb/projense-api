@@ -230,23 +230,9 @@ function near (measured: number, claimed: number, unit: string): boolean {
 }
 
 /**
- * Checks every number the model claims against a stored measurement.
- *
- * A claim naming a metric that does not exist, or a value that was never
- * recorded, means the model produced the figure itself — so it is dropped and
- * the summary is marked unvalidated. Silent correction would hide that it
- * happened.
- *
- * What counts as recorded is exactly what the tools can hand back, because
- * anything else would reject the model for quoting them faithfully:
- *
- *   `to`    the latest measurement; for a flow, also the average over the
- *           period, which is the figure `compare_periods` reports for one
- *   `from`  any measurement in the period, or where the window before it
- *           ended; for a flow, also that window's average
- *
- * Nothing older than those two windows is accepted. A figure from a month ago
- * is not evidence for a summary about this week, however real it was.
+ * Checks every driver against what the tools could have handed back; an
+ * unknown metric or unrecorded value is dropped, never silently corrected.
+ * Decision: docs/decisions/0007-ai-summary-validation-scope.md
  */
 async function validate (
   fastify: FastifyInstance,

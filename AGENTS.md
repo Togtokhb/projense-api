@@ -77,6 +77,7 @@ Work is complete only when:
 - implementation is complete and matches requirements
 - relevant tests and `yarn test` pass
 - no known critical/high review or security issues remain
+- an architectural decision made or changed is recorded in `docs/decisions/` (see its README)
 - changes are strictly limited to the requested scope
 
 Report final results using the `final-report` skill: **Changed, Tested, Review, Security, Notes**.
