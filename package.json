@@ -10,7 +10,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "start": "yarn build:ts && fastify start --options -l info dist/app.js",
-    "build:ts": "tsc",
+    "build:ts": "rm -rf dist && tsc",
     "watch:ts": "tsc -w",
     "dev": "yarn build:ts && concurrently -k -p \"[{name}]\" -n \"TypeScript,App\" -c \"yellow.bold,cyan.bold\" \"yarn:watch:ts\" \"yarn:dev:start\"",
     "dev:start": "fastify start --options --ignore-watch=.ts$ -w -l info -P dist/app.js",
