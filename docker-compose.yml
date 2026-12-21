@@ -15,7 +15,7 @@ services:
     environment:
       PORT: 3000
     ports:
-      - "127.0.0.1:${PORT:-3000}:3000"
+      - "0.0.0.0:${PORT:-3000}:3000"
     depends_on:
       mongo:
         condition: service_healthy
