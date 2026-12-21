@@ -47,6 +47,12 @@ export interface ProjenseConfig {
    * the API, so the browser never makes a cross-origin request.
    */
   CORS_ORIGINS: string;
+  /**
+   * Addresses or CIDR ranges of the reverse proxies in front of the API, comma
+   * separated; `X-Forwarded-For` is believed only from these. Empty trusts
+   * nothing. Applied in app.ts, because it is a server option.
+   */
+  TRUST_PROXY: string;
 }
 
 const schema = {
@@ -98,7 +104,8 @@ const schema = {
     // deployment has no reason to publish a map of itself; a developer turns
     // it on locally.
     DOCS_ENABLED: { type: 'boolean', default: false },
-    CORS_ORIGINS: { type: 'string', default: '' }
+    CORS_ORIGINS: { type: 'string', default: '' },
+    TRUST_PROXY: { type: 'string', default: '' }
   }
 } as const
 

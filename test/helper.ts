@@ -4,6 +4,7 @@ import * as test from 'node:test'
 import mongoose from 'mongoose'
 const helper = require('fastify-cli/helper.js')
 const { SESSION_COOKIE } = require('../src/plugins/auth')
+const { trustProxyFrom } = require('../src/shared/trust-proxy')
 
 export type TestContext = {
   after: typeof test.after
@@ -39,7 +40,7 @@ function config () {
  * that nothing can close.
  */
 function serverOptions () {
-  return { pluginTimeout: 30_000 }
+  return { pluginTimeout: 30_000, trustProxy: trustProxyFrom(process.env.TRUST_PROXY) }
 }
 
 /**
@@ -127,6 +128,7 @@ async function build (t: TestContext, env: Record<string, string> = {}) {
     // Tests register and sign in far more often than a real caller; the limit
     // itself is checked by a test that turns it back on.
     process.env.RATE_LIMIT_ENABLED = env.RATE_LIMIT_ENABLED ?? 'false'
+    process.env.TRUST_PROXY = env.TRUST_PROXY ?? ''
 
     // Mail is set the same way and for the same reason as the database above:
     // a test must not behave differently because of what a developer happens

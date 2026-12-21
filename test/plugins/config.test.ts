@@ -64,3 +64,11 @@ test('the API reference is off unless a deployment asks for it', async () => {
   // reason to publish a map of itself. A developer turns it on locally.
   assert.strictEqual(properties.DOCS_ENABLED.default, false)
 })
+
+test('no proxy is trusted unless one is named', () => {
+  const properties = configSchema.properties as Record<string, { default?: unknown }>
+
+  // Believing X-Forwarded-For from anyone lets a caller pick the address the
+  // rate limit and the audit log see.
+  assert.strictEqual(properties.TRUST_PROXY.default, '')
+})

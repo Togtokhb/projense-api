@@ -14,6 +14,7 @@ Why the backend is built the way it is. One file per topic, edited in place when
 | 0008 | [Sync lock via an atomic MongoDB update](0008-sync-lock-via-atomic-mongo-update.md) | Accepted |
 | 0009 | [Redact tokens in logs by parameter name](0009-redact-tokens-by-parameter-name.md) | Accepted |
 | 0010 | [Accepted gaps](0010-accepted-gaps.md)                                       | Accepted |
+| 0011 | [Trust the reverse proxy by address](0011-trust-proxy-by-address.md)         | Accepted |
 
 ## Adding or changing a decision
 

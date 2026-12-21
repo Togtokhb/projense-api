@@ -2,12 +2,16 @@ import { join } from 'node:path'
 import AutoLoad, { AutoloadPluginOptions } from '@fastify/autoload'
 import { FastifyPluginAsync, FastifyServerOptions } from 'fastify'
 import { requestSerializer } from './shared/log-redaction'
+import { trustProxyFrom } from './shared/trust-proxy'
 
 export interface AppOptions extends FastifyServerOptions, Partial<AutoloadPluginOptions> {
 
 }
 // Enabled with --options on the fastify CLI (see package.json).
 const options: AppOptions = {
+  // A server option, so it is read here rather than from the validated config.
+  // A malformed list stops the boot. Decision: docs/decisions/0011-trust-proxy-by-address.md
+  trustProxy: trustProxyFrom(process.env.TRUST_PROXY),
   /**
    * How long a plugin has to start before boot is abandoned.
    *

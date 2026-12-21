@@ -68,3 +68,22 @@ test('a successful sign-in still works within the limit', async (t) => {
 
   assert.strictEqual(res.statusCode, 200)
 })
+
+test('callers behind a trusted proxy are limited separately, and a forged header does not reset the count', async (t) => {
+  // inject connects from 127.0.0.1, which stands in for the proxy.
+  const app = await build(t, { RATE_LIMIT_ENABLED: 'true', TRUST_PROXY: '127.0.0.1' })
+  await resetDatabase(app)
+
+  const reset = (forwarded: string) => app.inject({
+    url: '/api/auth/forgot-password',
+    method: 'POST',
+    headers: { 'x-forwarded-for': forwarded },
+    payload: { email: 'someone@example.com' }
+  })
+
+  const codes: number[] = []
+  for (let i = 0; i < 7; i++) codes.push((await reset(`10.9.9.${i}, 203.0.113.1`)).statusCode)
+
+  assert.ok(codes.includes(429), 'rotating the leading entry escaped the limit')
+  assert.strictEqual((await reset('203.0.113.2')).statusCode, 200)
+})
