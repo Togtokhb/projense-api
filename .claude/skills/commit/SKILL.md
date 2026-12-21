@@ -1,7 +1,6 @@
 ---
 name: commit
 description: Create a git commit in the projense repo using Conventional Commits. Use only when the user explicitly asks to commit. Never push.
-disable-model-invocation: true
 ---
 
 # Commits
