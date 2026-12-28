@@ -15,6 +15,7 @@ Why the backend is built the way it is. One file per topic, edited in place when
 | 0009 | [Redact tokens in logs by parameter name](0009-redact-tokens-by-parameter-name.md) | Accepted |
 | 0010 | [Accepted gaps](0010-accepted-gaps.md)                                       | Accepted |
 | 0011 | [Trust the reverse proxy by address](0011-trust-proxy-by-address.md)         | Accepted |
+| 0012 | [Messages go out in the reader's language](0012-messages-in-the-readers-language.md) | Accepted |
 
 ## Adding or changing a decision
 

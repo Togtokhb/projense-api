@@ -8,7 +8,7 @@ import { generateSummary, saveSummary } from '../ai-summaries/summary.service'
 import { TaskRow, TaskView, readTaskView } from '../tasks/task-views'
 import { Task } from '../tasks/task.model'
 import { TaskNote } from '../../providers/types'
-import { dispatch } from './dispatcher.service'
+import { AlertMessages, audienceLanguages, dispatch } from './dispatcher.service'
 import {
   DigestData,
   DigestTaskList,
@@ -21,7 +21,7 @@ import {
   stalledText
 } from '../mail/templates/digest'
 import { AlertRule } from './rule.model'
-import { Language, inLanguage } from '../../shared/language'
+import { LANGUAGES, Language, inLanguage } from '../../shared/language'
 
 /**
  * How long the model gets before the report goes without it.
@@ -103,7 +103,17 @@ export async function sendDigest (
     })
     if (alreadySent) continue
 
-    const built = await buildDigest(fastify, project, at, reporting)
+    // Who would read it decides which languages it is written in, and so how
+    // many summaries the model is paid for. Nobody at all means nothing is built.
+    const audience = await audienceLanguages(fastify, {
+      orgId: rule.orgId,
+      projectId: project._id,
+      trigger: 'digest'
+    })
+    const languages = LANGUAGES.filter((language) => audience.has(language))
+    if (languages.length === 0) continue
+
+    const built = await buildDigest(fastify, project, at, reporting, languages)
 
     // A project nobody has measured has nothing to report, and a report of
     // empty numbers teaches people to stop opening them. Checked before the
@@ -112,24 +122,30 @@ export async function sendDigest (
 
     outcome.worked++
 
-    if (built.kind === 'report') {
-      await refreshSummary(fastify, project, at)
-      built.data.summary = await latestSummaryFor(fastify, project)
-    }
+    // In parallel, so a mixed audience waits on the model for one timeout at
+    // most: the scheduler's per-tick budget counts a project as up to a minute.
+    const messages: AlertMessages = {}
+    await Promise.all(languages.map(async (language) => {
+      const digest = built[language]!
+      if (digest.kind === 'report') {
+        await refreshSummary(fastify, project, at, language)
+        digest.data.summary = await latestSummaryFor(fastify, project, language)
+        messages[language] = { title: digestSubject(digest.data), body: digestText(digest.data), html: digestHtml(digest.data) }
+      } else {
+        messages[language] = { title: stalledSubject(digest.data), body: stalledText(digest.data), html: stalledHtml(digest.data) }
+      }
+    }))
 
     const result = await dispatch(fastify, {
       orgId: rule.orgId,
       projectId: project._id,
       trigger: 'digest',
-      language: built.data.language,
       // One report per project per week, whatever else happens that day. The
       // same subject for either message: they fill the same slot, and a week
       // that produced the one must not also produce the other.
       subject: `digest:${project._id.toHexString()}`,
       periodKey,
-      title: built.kind === 'report' ? digestSubject(built.data) : stalledSubject(built.data),
-      body: built.kind === 'report' ? digestText(built.data) : stalledText(built.data),
-      html: built.kind === 'report' ? digestHtml(built.data) : stalledHtml(built.data)
+      messages
     }, at)
 
     outcome.sent += result.sent
@@ -148,18 +164,19 @@ export async function sendDigest (
  */
 async function latestSummaryFor (
   fastify: FastifyInstance,
-  project: { _id: Types.ObjectId; orgId: Types.ObjectId }
+  project: { _id: Types.ObjectId; orgId: Types.ObjectId },
+  language: Language
 ): Promise<DigestData['summary']> {
   const summary = await fastify.models.AiSummary
-    .findOne({ orgId: project.orgId, projectId: project._id })
+    .findOne({ orgId: project.orgId, projectId: project._id, language })
     .sort({ generatedAt: -1 })
 
   return summary ? { headline: summary.headline, text: summary.summary } : undefined
 }
 
 /**
- * Writes this week's summary, if the project has a model and does not already
- * have one from today.
+ * Writes this week's summary in one language, if the project has a model and
+ * does not already have one in that language from today.
  *
  * Nothing here is allowed to stop the report. A project with no model connected
  * is the ordinary case rather than a fault — the rest of Projense works without
@@ -169,7 +186,8 @@ async function latestSummaryFor (
 async function refreshSummary (
   fastify: FastifyInstance,
   project: { _id: Types.ObjectId; orgId: Types.ObjectId; llmId?: Types.ObjectId },
-  at: Date
+  at: Date,
+  language: Language
 ): Promise<void> {
   if (!project.llmId) return
 
@@ -183,6 +201,7 @@ async function refreshSummary (
   // first one is shown either way now.
   const today = await fastify.models.AiSummary.findOne({
     ...scope,
+    language,
     generatedAt: { $gte: start }
   })
   if (today) return
@@ -191,6 +210,7 @@ async function refreshSummary (
     const generated = await generateSummary(fastify, {
       ...scope,
       periodDays: SUMMARY_PERIOD_DAYS,
+      language,
       signal: AbortSignal.timeout(SUMMARY_TIMEOUT_MS)
     })
 
@@ -200,13 +220,13 @@ async function refreshSummary (
       // Kept and still sent: latestSummaryFor does not filter on `validated`,
       // so this warning is the only trace that the report carries one.
       fastify.log.warn(
-        { projectId: project._id.toHexString() },
+        { projectId: project._id.toHexString(), language },
         'the summary for this report could not be verified against measurements'
       )
     }
   } catch (err) {
     fastify.log.warn(
-      { err, projectId: project._id.toHexString() },
+      { err, projectId: project._id.toHexString(), language },
       'the report will go out without a summary'
     )
   }
@@ -220,12 +240,17 @@ type BuiltDigest =
   | { kind: 'report'; data: DigestData }
   | { kind: 'stalled'; data: StalledDigest }
 
+/**
+ * The week's report in each language asked for. Everything is read once; only
+ * the wording differs between them.
+ */
 async function buildDigest (
   fastify: FastifyInstance,
-  project: { _id: Types.ObjectId; orgId: Types.ObjectId; name: string; reportLanguage?: string },
+  project: { _id: Types.ObjectId; orgId: Types.ObjectId; name: string },
   at: Date,
-  week: WeekBounds
-): Promise<BuiltDigest | null> {
+  week: WeekBounds,
+  languages: Language[]
+): Promise<Partial<Record<Language, BuiltDigest>> | null> {
   const scope = { orgId: project.orgId, projectId: project._id }
   const before = weekBounds(new Date(week.start.getTime() - 43_200_000), fastify.config.TIMEZONE)
 
@@ -254,13 +279,18 @@ async function buildDigest (
     tasks('planned')
   ])
 
-  const language = (project.reportLanguage ?? 'mn') as Language
-
   if (latest.size === 0) {
-    return stalled(fastify, project, integrations, language, at)
+    // Whether there is anything to say does not depend on the language.
+    const quiet: Partial<Record<Language, BuiltDigest>> = {}
+    for (const language of languages) {
+      const one = stalled(fastify, project, integrations, language, at)
+      if (!one) return null
+      quiet[language] = one
+    }
+    return quiet
   }
 
-  const changes = []
+  const changes: DigestData['changes'] = []
   for (const row of REPORT_ROWS) {
     const definition = metricDefinition(row.key)
     // No wording for its movement means the arrow was not wanted: a figure
@@ -282,7 +312,7 @@ async function buildDigest (
     })
   }
 
-  const data: DigestData = {
+  const report = (language: Language): DigestData => ({
     projectName: project.name,
     projectId: project._id.toHexString(),
     language,
@@ -326,9 +356,11 @@ async function buildDigest (
     },
     // Filled in by the caller, once the model has been given its chance.
     summary: undefined
-  }
+  })
 
-  return { kind: 'report', data }
+  const built: Partial<Record<Language, BuiltDigest>> = {}
+  for (const language of languages) built[language] = { kind: 'report', data: report(language) }
+  return built
 }
 
 /**

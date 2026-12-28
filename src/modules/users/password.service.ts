@@ -69,7 +69,7 @@ export async function requestPasswordReset (
   }
 
   const token = await issueToken(fastify, user, 'password_reset')
-  const language = DEFAULT_LANGUAGE
+  const language = user.language ?? DEFAULT_LANGUAGE
 
   const data = { name: user.name, language, appUrl: fastify.config.APP_URL, token }
 

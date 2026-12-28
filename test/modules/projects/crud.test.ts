@@ -162,7 +162,6 @@ test('a project with no model connected can still be renamed', async (t) => {
       status: 'active',
       startDate: '2026-08-01T00:00:00.000Z',
       targetDate: '2027-10-01T00:00:00.000Z',
-      reportLanguage: 'mn',
       llmId: null
     }
   })
@@ -473,4 +472,42 @@ test('deleting takes the credentials and the rules aimed at it', async (t) => {
   // project that is gone would fire against nothing.
   assert.strictEqual(await app.models.Integration.countDocuments(), 0)
   assert.strictEqual(await app.models.AlertRule.countDocuments(), 1)
+})
+
+test('a language sent for a project is dropped, not stored', async (t) => {
+  const app = await build(t)
+  await resetDatabase(app)
+  const admin = await signIn(app)
+
+  // An interface built before the field went away still sends it; that must
+  // keep working and change nothing. Its readers decide the language now.
+  const created = await app.inject({
+    url: '/api/projects',
+    method: 'POST',
+    headers: admin.headers,
+    payload: { name: 'Mobile Banking App', reportLanguage: 'en' }
+  })
+  assert.strictEqual(created.statusCode, 201)
+  assert.ok(!('reportLanguage' in created.json()))
+
+  const id = created.json().id
+  const updated = await app.inject({
+    url: `/api/projects/${id}`,
+    method: 'PATCH',
+    headers: admin.headers,
+    payload: { name: 'Mobile Banking', reportLanguage: 'en' }
+  })
+  assert.strictEqual(updated.statusCode, 200)
+  assert.strictEqual(updated.json().name, 'Mobile Banking')
+  assert.ok(!('reportLanguage' in updated.json()))
+
+  const raw = await app.models.Project.collection.findOne({ _id: new Types.ObjectId(id) })
+  assert.ok(raw)
+  assert.ok(!('reportLanguage' in raw!), 'the language should not have reached the database')
+
+  // A project stored while the field existed still reads without it.
+  await app.models.Project.collection.updateOne({ _id: new Types.ObjectId(id) }, { $set: { reportLanguage: 'en' } })
+  const read = await app.inject({ url: `/api/projects/${id}`, headers: admin.headers })
+  assert.strictEqual(read.statusCode, 200)
+  assert.ok(!('reportLanguage' in read.json()))
 })

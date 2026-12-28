@@ -12,12 +12,14 @@ import { metricUnit } from '../metrics/metric-catalog'
 import { providerMessage } from '../llms/providers/provider-error'
 import { createChatModel, resolveLlm } from '../llms/resolve'
 import { systemPrompt } from './prompt'
-import { Language } from '../../shared/language'
+import { DEFAULT_LANGUAGE, Language } from '../../shared/language'
 
 export interface GenerateOptions {
   orgId: Types.ObjectId;
   projectId: Types.ObjectId;
   periodDays?: number;
+  /** Decided by who it is written for, not by the project. Decision: docs/decisions/0012-messages-in-the-readers-language.md */
+  language: Language;
   /**
    * MCP servers of the source systems, in the shape the adapter expects:
    *
@@ -101,7 +103,7 @@ export async function generateSummary (
   })
   if (!project) throw fastify.httpErrors.notFound('Project not found')
 
-  const language = (project.reportLanguage ?? 'mn') as Language
+  const language = options.language
   const periodDays = options.periodDays ?? 7
 
   // Which model writes this project's summaries, and the key to reach it.
@@ -391,8 +393,10 @@ export async function latestSummary (
   const project = await fastify.models.Project.exists({ _id: projectId, orgId })
   if (!project) throw fastify.httpErrors.notFound('Project not found')
 
+  // The interface reads in the default language; a summary written for a
+  // reader of another one belongs to that reader's report.
   const summary = await fastify.models.AiSummary
-    .findOne({ orgId, projectId })
+    .findOne({ orgId, projectId, language: DEFAULT_LANGUAGE })
     .sort({ generatedAt: -1 })
 
   return summary ? toResponse(summary) : null

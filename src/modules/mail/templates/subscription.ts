@@ -4,27 +4,45 @@ import { Language } from '../../../shared/language'
 export interface VerificationData {
   name: string;
   organizationName: string;
+  /** The person who added the address, when they can still be found. */
+  invitedBy?: string;
   language: Language;
   appUrl: string;
   token: string;
 }
 
+/**
+ * Says who is asking, what would arrive, and how to stop it — nothing about
+ * which projects, which the organization may change after the reader agrees.
+ */
 const TEXT = {
   mn: {
-    subject: () => 'Projense — Тайлан авахаа баталгаажуулна уу',
-    title: 'Тайлан хүлээн авахыг баталгаажуулна уу',
-    body: (org: string) =>
-      `${org} байгууллага таны хаяг руу төслийн долоо хоногийн тайлан илгээхээр тохируулжээ. ` +
-      'Та зөвшөөрч байвал доорх товчийг дарна уу. Баталгаажуулах хүртэл ямар ч тайлан илгээгдэхгүй.',
+    subject: () => 'Projense — Тайлан, мэдэгдэл авахаа баталгаажуулна уу',
+    title: 'Тайлан, мэдэгдэл хүлээн авахыг баталгаажуулна уу',
+    body: (org: string, invitedBy?: string) => [
+      invitedBy
+        ? `${org} байгууллагын ${invitedBy} таныг Projense-ээр төслийн мэдээлэл хүлээн авахаар урьжээ.`
+        : `${org} байгууллага таныг Projense-ээр төслийн мэдээлэл хүлээн авахаар урьжээ.`,
+      'Зөвшөөрвөл танд төслүүдийн долоо хоног бүрийн тайлан, мөн төслийн байдал өөрчлөгдөх үед мэдэгдэл ирнэ. ' +
+        'Аль төслийн мэдээлэл ирэхийг байгууллага тохируулна.',
+      'Имэйл бүрийн доод хэсэгт цуцлах холбоос байх тул хүссэн үедээ болиулж болно.',
+      'Та зөвшөөрч байвал доорх товчийг дарна уу. Баталгаажуулах хүртэл танд юу ч илгээгдэхгүй.'
+    ],
     confirm: 'Зөвшөөрөх',
-    ignore: 'Хэрэв та энэ тайланг хүлээж аваагүй бол энэ захидлыг үл тоомсорлоно уу — юу ч илгээгдэхгүй.'
+    ignore: 'Хэрэв та үүнийг хүлээгээгүй бол энэ захидлыг үл тоомсорлоно уу — юу ч илгээгдэхгүй.'
   },
   en: {
-    subject: () => 'Projense — Confirm these reports',
-    title: 'Confirm that you want these reports',
-    body: (org: string) =>
-      `${org} has asked Projense to send weekly project reports to this address. ` +
-      'If that is right, confirm below. Nothing is sent until you do.',
+    subject: () => 'Projense — Confirm these reports and notifications',
+    title: 'Confirm that you want these reports and notifications',
+    body: (org: string, invitedBy?: string) => [
+      invitedBy
+        ? `${invitedBy} at ${org} has invited you to receive project updates from Projense.`
+        : `${org} has invited you to receive project updates from Projense.`,
+      'If you agree, you will receive a weekly report on its projects, and a notification when a project\'s state changes. ' +
+        'The organization decides which projects these cover.',
+      'Every email has a link at the bottom to stop receiving them, whenever you like.',
+      'If that is right, confirm below. Nothing is sent until you do.'
+    ],
     confirm: 'Confirm',
     ignore: 'If you were not expecting this, ignore this message — nothing will be sent.'
   }
@@ -55,7 +73,9 @@ export function verificationHtml (data: VerificationData): string {
 
   return layout(
     { title: t.title, language: data.language, appUrl: data.appUrl },
-    `<div>${escapeHtml(t.body(data.organizationName))}</div>
+    `${t.body(data.organizationName, data.invitedBy)
+      .map((paragraph) => `<div style="margin-bottom:12px;">${escapeHtml(paragraph)}</div>`)
+      .join('\n')}
 ${button(t.confirm, url)}
 <div style="margin-top:20px;font-size:12px;color:#9aa0a6;">${escapeHtml(t.ignore)}</div>`
   )
@@ -67,8 +87,7 @@ export function verificationText (data: VerificationData): string {
   return [
     t.title,
     '',
-    t.body(data.organizationName),
-    '',
+    ...t.body(data.organizationName, data.invitedBy).flatMap((paragraph) => [paragraph, '']),
     `${data.appUrl}/verify-email/${data.token}`,
     '',
     t.ignore
@@ -84,7 +103,9 @@ export function unsubscribeLink (
   appUrl: string,
   token: string
 ): { html: string; text: string } {
-  const label = language === 'mn' ? 'Тайлан хүлээж авахаа болих' : 'Stop receiving these reports'
+  const label = language === 'mn'
+    ? 'Тайлан, мэдэгдэл хүлээж авахаа болих'
+    : 'Stop receiving these reports and notifications'
   const url = `${appUrl}/unsubscribe/${token}`
 
   return {

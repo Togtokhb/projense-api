@@ -1,5 +1,6 @@
 import { Static, Type } from '@sinclair/typebox'
 import { ROLES } from '../users/user.model'
+import { LANGUAGES } from '../../shared/language'
 
 export const LoginBody = Type.Object({
   email: Type.String({ maxLength: 200 }),
@@ -16,6 +17,7 @@ export const PublicUser = Type.Object({
   email: Type.String(),
   name: Type.String(),
   role: Type.Union(ROLES.map((role) => Type.Literal(role))),
+  language: Type.Union(LANGUAGES.map((language) => Type.Literal(language))),
   organization: Type.Object({
     id: Type.String(),
     name: Type.String(),

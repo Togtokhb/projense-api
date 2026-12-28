@@ -7,21 +7,20 @@
  * a password reset and an address confirmation all need a language, and none of
  * them is either.
  *
- * A project still stores its choice as `reportLanguage`, because that is what
- * the field means there: the language its reports go out in.
+ * The language belongs to the reader: users and recipients each carry one, and
+ * every message goes out in it.
+ * Decision: docs/decisions/0012-messages-in-the-readers-language.md
  */
 export const LANGUAGES = ['mn', 'en'] as const
 export type Language = typeof LANGUAGES[number]
 
 /**
- * What a message goes out in when nobody has said which — an invitation to
- * somebody with no account yet, an address being confirmed.
- *
- * English, because a reader who cannot read it can still tell what it is and
- * who sent it, and the reverse is not true. A project says what its reports go
- * out in; this is only for the messages no project owns.
+ * What a reader reads in until somebody says otherwise, and what a message
+ * goes out in when there is no reader yet — an organization's setup invitation.
+ * Mongolian, because that is who the product is for.
+ * Decision: docs/decisions/0012-messages-in-the-readers-language.md
  */
-export const DEFAULT_LANGUAGE: Language = 'en'
+export const DEFAULT_LANGUAGE: Language = 'mn'
 
 /**
  * Text written in every language at the moment it was created, rather than in

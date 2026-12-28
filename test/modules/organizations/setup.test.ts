@@ -5,6 +5,8 @@ import { CHANNELS } from '../../../src/modules/mail'
 import { ChannelMessage } from '../../../src/modules/mail/types'
 import { hashToken } from '../../../src/modules/organizations/organization-invitation.model'
 import { inviteOrganization } from '../../../src/modules/organizations/organization-invitation.service'
+import { setupInvitationSubject } from '../../../src/modules/mail/templates/setup-invitation'
+import { DEFAULT_LANGUAGE } from '../../../src/shared/language'
 
 const ACCEPT = { name: 'B. Ganbold', password: 'a-real-password-here' }
 
@@ -274,4 +276,17 @@ test('the page behind the link says so too, before asking for anything', async (
   // Told when the page loads rather than after a password has been chosen.
   const page = await app.inject({ url: `/api/auth/setup/${token}` })
   assert.strictEqual(page.statusCode, 409)
+})
+
+test('the setup invitation goes out in the default language, there being no reader yet', async (t) => {
+  const { sent, invite } = await setup(t)
+
+  await invite('Мобиком', 'ceo@mobicom.mn')
+
+  // Nobody exists yet to have said what they read.
+  assert.strictEqual(
+    sent[0].subject,
+    setupInvitationSubject({ organizationName: 'Мобиком', language: DEFAULT_LANGUAGE, appUrl: '', token: '' })
+  )
+  assert.strictEqual(DEFAULT_LANGUAGE, 'mn')
 })

@@ -1,8 +1,17 @@
 import { FastifyInstance } from 'fastify'
-import { Language, inLanguage } from '../../shared/language'
+import { LANGUAGES, Language, inLanguage } from '../../shared/language'
 import { Integration } from '../integrations/integration.model'
-import { dispatch } from './dispatcher.service'
+import { AlertMessages, dispatch } from './dispatcher.service'
+import { DeliveryMessage } from './delivery.model'
 import { eventText } from '../mail/templates/events'
+
+/**
+ * Written in every language rather than asking who reads it first: these cost
+ * no model, and each reader is then sent their own.
+ */
+function everyMessage (write: (language: Language) => DeliveryMessage): AlertMessages {
+  return Object.fromEntries(LANGUAGES.map((language) => [language, write(language)]))
+}
 
 /**
  * Turns what the last sync produced into events people asked to hear about.
@@ -30,21 +39,21 @@ export async function notifyAfterSync (
   // never passes through the scheduler at all.
   if (project.archived) return
 
-  // The project's own choice, the same one its weekly report is written in.
-  const language = (project.reportLanguage ?? 'mn') as Language
-  const t = eventText(language)
-
   if (outcome.status === 'failed') {
     await dispatch(fastify, {
       ...scope,
       trigger: 'integration_failed',
-      language,
       subject: 'integration_failed',
-      title: t.connectionFailed(project.name),
-      body: t.connectionBody(
-        integration.name,
-        outcome.errorMessage ?? t.reasonUnknown
-      ).join('\n\n')
+      messages: everyMessage((language) => {
+        const t = eventText(language)
+        return {
+          title: t.connectionFailed(project.name),
+          body: t.connectionBody(
+            integration.name,
+            outcome.errorMessage ?? t.reasonUnknown
+          ).join('\n\n')
+        }
+      })
     }, at)
 
     // A failed run wrote no verdict and no findings, so the failure itself is
@@ -70,21 +79,26 @@ export async function notifyAfterSync (
   // Only a real transition, and never the first verdict: "we have measured this
   // for the first time" is news about the data, not about the project.
   if (evaluation?.changed && evaluation.previousStatus && evaluation.previousStatus !== 'unknown') {
-    const reasons = evaluation.signals.map((signal) => inLanguage(signal.message, language))
+    const { previousStatus, status, signals } = evaluation
 
     await dispatch(fastify, {
       ...scope,
       trigger: 'health_changed',
-      language,
       // The identity is the state it moved to, so one change produces one
       // message however often the sync runs that day.
       subject: `health_changed:${evaluation.status}`,
-      status: evaluation.status,
-      title: t.healthChanged(project.name, evaluation.status),
-      body: [
-        t.healthBody(project.name, evaluation.previousStatus, evaluation.status),
-        reasons.length > 0 ? reasons.join('\n') : t.noSignal
-      ].join('\n\n')
+      status,
+      messages: everyMessage((language) => {
+        const t = eventText(language)
+        const reasons = signals.map((signal) => inLanguage(signal.message, language))
+        return {
+          title: t.healthChanged(project.name, status),
+          body: [
+            t.healthBody(project.name, previousStatus, status),
+            reasons.length > 0 ? reasons.join('\n') : t.noSignal
+          ].join('\n\n')
+        }
+      })
     }, at)
   }
 
@@ -98,16 +112,20 @@ export async function notifyAfterSync (
     await dispatch(fastify, {
       ...scope,
       trigger: 'insight_opened',
-      language,
       subject: `insight:${insight.dedupKey}`,
       severity: insight.severity,
-      // The finding's own words, in the language this project is written to.
-      title: t.insight(project.name, inLanguage(insight.title, language)),
-      body: [
-        inLanguage(insight.body, language),
-        insight.suggestedAction ? t.suggested(inLanguage(insight.suggestedAction, language)) : '',
-        insight.evidence.map((entry) => `${entry.metricKey}: ${entry.to}`).join('\n')
-      ].filter(Boolean).join('\n\n')
+      // The finding's own words, in each reader's language.
+      messages: everyMessage((language) => {
+        const t = eventText(language)
+        return {
+          title: t.insight(project.name, inLanguage(insight.title, language)),
+          body: [
+            inLanguage(insight.body, language),
+            insight.suggestedAction ? t.suggested(inLanguage(insight.suggestedAction, language)) : '',
+            insight.evidence.map((entry) => `${entry.metricKey}: ${entry.to}`).join('\n')
+          ].filter(Boolean).join('\n\n')
+        }
+      })
     }, at)
   }
 }

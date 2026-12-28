@@ -1,7 +1,6 @@
 import { Connection, Schema, Types } from 'mongoose'
 import { HealthRule } from '../health/health-rules'
 import { HEALTH_STATUSES, HealthStatus } from '../../shared/health'
-import { LANGUAGES, Language } from '../../shared/language'
 
 /**
  * Where a project is in its life, as somebody states it.
@@ -45,12 +44,6 @@ export interface Project {
    */
   archived: boolean;
   archivedAt?: Date;
-  /**
-   * The language reports and summaries are written in. A closed list rather
-   * than free text: the value reaches a model prompt, and arbitrary text there
-   * is a way to smuggle in instructions.
-   */
-  reportLanguage: Language;
   /** Which connected model writes this project's summaries. */
   llmId?: Types.ObjectId;
   /** Percentage owned by the intelligence engine, not by the API. */
@@ -83,7 +76,6 @@ const projectSchema = new Schema<Project>(
     healthRules: { type: Schema.Types.Mixed },
     archived: { type: Boolean, default: false },
     archivedAt: { type: Date },
-    reportLanguage: { type: String, enum: LANGUAGES, default: 'mn' },
     llmId: { type: Schema.Types.ObjectId, ref: 'Llm' },
     progress: { type: Number, min: 0, max: 100, default: 0 },
     expectedProgress: { type: Number, min: 0, max: 100 },

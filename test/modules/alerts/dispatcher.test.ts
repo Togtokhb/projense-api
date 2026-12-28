@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert'
 import { build, resetDatabase, signIn } from '../../helper'
-import { dispatch, retryFailedDeliveries } from '../../../src/modules/alerts/dispatcher.service'
+import { audienceLanguages, dispatch, retryFailedDeliveries } from '../../../src/modules/alerts/dispatcher.service'
+import { unsubscribeLink } from '../../../src/modules/mail/templates/subscription'
 import { CHANNELS } from '../../../src/modules/mail'
 import { ChannelConfig, ChannelMessage } from '../../../src/modules/mail/types'
 import { MAX_ATTEMPTS, retryDelayMs } from '../../../src/shared/retry'
@@ -28,14 +29,18 @@ async function setup (t: any) {
       ...fields
     })
 
-  const event = (fields: Record<string, unknown> = {}) => ({
+  const event = ({ html, ...fields }: Record<string, unknown> = {}) => ({
     ...scope,
     trigger: 'health_changed' as const,
-    language: 'mn' as const,
     subject: 'health_changed:at_risk',
     status: 'at_risk',
-    title: '112 System: health is now at risk',
-    body: 'Approvals are waiting.',
+    messages: {
+      mn: {
+        title: '112 System: health is now at risk',
+        body: 'Approvals are waiting.',
+        ...(html ? { html: html as string } : {})
+      }
+    },
     ...fields
   })
 
@@ -495,7 +500,7 @@ test('what failed is sent again from the record, not built again', async (t) => 
   assert.strictEqual(delivery.nextAttemptAt, undefined)
   // The message was read back off the row: nothing was measured again and no
   // model was asked again.
-  assert.strictEqual(delivery.html, '<p>the rich one</p>')
+  assert.strictEqual(delivery.messages?.mn?.html, '<p>the rich one</p>')
 })
 
 test('one message is claimed by one attempt, however many are running', async (t) => {
@@ -622,4 +627,311 @@ test('a stuck attempt that has used its tries is left where it is', async (t) =>
   const [delivery] = await app.models.AlertDelivery.find({})
   assert.strictEqual(delivery.status, 'sending')
   assert.strictEqual(delivery.attempts, MAX_ATTEMPTS)
+})
+
+/**
+ * What the channel was handed, after any failures asked for. One helper rather
+ * than two wrapped around each other, so the channel is put back exactly once.
+ */
+function watchSending (t: any, failures = 0) {
+  const original = CHANNELS.log.send
+  const sent: ChannelMessage[] = []
+  let left = failures
+
+  CHANNELS.log.send = async (message: ChannelMessage) => {
+    if (left-- > 0) throw new Error('the mail service said no')
+    sent.push(message)
+  }
+  t.after(() => { CHANNELS.log.send = original })
+
+  return sent
+}
+
+const BOTH = {
+  mn: { title: 'Монгол гарчиг', body: 'Монгол бие.', html: '<p>Монгол</p>' },
+  en: { title: 'English title', body: 'English body.', html: '<p>English</p>' }
+}
+
+/**
+ * An organization reading in two languages: the administrator who set it up
+ * (Mongolian, nobody having said otherwise), a colleague who reads English,
+ * and an English-reading address without an account.
+ */
+async function mixedAudience (app: any, admin: any, addRule: any) {
+  const colleague = await app.models.User.create({
+    orgId: admin.organization._id,
+    email: 'english-admin@alpha.mn',
+    name: 'English admin',
+    role: 'admin',
+    language: 'en'
+  })
+
+  const recipient = await app.models.Recipient.create({
+    orgId: admin.organization._id,
+    name: 'J. Smith',
+    email: 'smith@partner.com',
+    language: 'en',
+    status: 'verified',
+    verifiedAt: new Date(),
+    unsubscribeToken: 'english-way-out-long-enough-to-pass',
+    addedBy: admin.user._id
+  })
+
+  const rule = await addRule({ recipients: { roles: ['admin'], userIds: [], recipientIds: [recipient._id] } })
+
+  return { colleague, recipient, rule }
+}
+
+test('each reader is sent their own language: one send per language, one per address', async (t) => {
+  const { app, admin, addRule, event } = await setup(t)
+  await mixedAudience(app, admin, addRule)
+  const sent = watchSending(t)
+
+  const result = await dispatch(app, event({ messages: BOTH }))
+
+  assert.strictEqual(result.sent, 1)
+  assert.strictEqual(sent.length, 3)
+
+  const toMongolian = sent.find((message) => message.to.includes(admin.user.email))!
+  const toEnglish = sent.find((message) => message.to.includes('english-admin@alpha.mn'))!
+  const toAddress = sent.find((message) => message.to.includes('smith@partner.com'))!
+
+  // People with accounts share a send with those who read what they read, and
+  // nobody else.
+  assert.deepStrictEqual(toMongolian.to, [admin.user.email])
+  assert.deepStrictEqual(toEnglish.to, ['english-admin@alpha.mn'])
+  assert.strictEqual(toMongolian.subject, 'Монгол гарчиг')
+  assert.strictEqual(toMongolian.text, 'Монгол бие.')
+  assert.strictEqual(toEnglish.subject, 'English title')
+  assert.strictEqual(toEnglish.text, 'English body.')
+
+  const footer = unsubscribeLink('en', app.config.APP_URL, 'english-way-out-long-enough-to-pass')
+  assert.strictEqual(toAddress.subject, 'English title')
+  assert.strictEqual(toAddress.text, 'English body.' + footer.text)
+  assert.strictEqual(toAddress.html, '<p>English</p>' + footer.html)
+
+  // The record keeps every language it was sent in, and lists by the default's title.
+  const [delivery] = await app.models.AlertDelivery.find({})
+  assert.strictEqual(delivery.title, 'Монгол гарчиг')
+  assert.strictEqual(delivery.messages!.mn!.body, 'Монгол бие.')
+  assert.strictEqual(delivery.messages!.en!.body, 'English body.')
+  assert.deepStrictEqual([...delivery.recipients].sort(), [admin.user.email, 'english-admin@alpha.mn', 'smith@partner.com'].sort())
+})
+
+test('a reader whose language was not written gets the default, but leaves in their own', async (t) => {
+  const { app, admin, addRule, event } = await setup(t)
+  await mixedAudience(app, admin, addRule)
+  const sent = watchSending(t)
+
+  const result = await dispatch(app, event({ messages: { mn: BOTH.mn } }))
+
+  assert.strictEqual(result.sent, 1)
+
+  const toEnglish = sent.find((message) => message.to.includes('english-admin@alpha.mn'))!
+  const toAddress = sent.find((message) => message.to.includes('smith@partner.com'))!
+
+  // Somebody who changed language between the writing and the sending still
+  // gets the message rather than nothing.
+  assert.strictEqual(toEnglish.text, 'Монгол бие.')
+  // Both account holders share the one send there is a language for.
+  assert.deepStrictEqual([...toEnglish.to].sort(), [admin.user.email, 'english-admin@alpha.mn'].sort())
+
+  // And whatever else they cannot read, they can read how to leave.
+  const footer = unsubscribeLink('en', app.config.APP_URL, 'english-way-out-long-enough-to-pass')
+  assert.strictEqual(toAddress.text, 'Монгол бие.' + footer.text)
+})
+
+test('without the default either, a reader gets the language there is', async (t) => {
+  const { app, admin, addRule, event } = await setup(t)
+  await addRule()
+  const sent = watchSending(t)
+
+  const result = await dispatch(app, event({ messages: { en: BOTH.en } }))
+
+  assert.strictEqual(result.sent, 1)
+  assert.deepStrictEqual(sent[0].to, [admin.user.email])
+  assert.strictEqual(sent[0].text, 'English body.')
+
+  const [delivery] = await app.models.AlertDelivery.find({})
+  assert.strictEqual(delivery.title, 'English title')
+})
+
+test('an event with no message in any language is refused', async (t) => {
+  const { app, addRule, event } = await setup(t)
+  await addRule()
+
+  await assert.rejects(() => dispatch(app, event({ messages: {} })), /at least one language/)
+  assert.strictEqual(await app.models.AlertDelivery.countDocuments(), 0)
+})
+
+test('a second attempt sends each reader their own language again', async (t) => {
+  const { app, admin, addRule, event } = await setup(t)
+  await mixedAudience(app, admin, addRule)
+  const sent = watchSending(t, 1)
+
+  const at = new Date()
+  const first = await dispatch(app, event({ messages: BOTH }), at)
+  assert.strictEqual(first.failed, 1)
+
+  const later = new Date(at.getTime() + retryDelayMs(1)! + 1000)
+  const outcome = await retryFailedDeliveries(app, later)
+  assert.deepStrictEqual(outcome, { sent: 1, failed: 0, abandoned: 0 })
+
+  const toMongolian = sent.find((message) => message.to.includes(admin.user.email))!
+  const toEnglish = sent.find((message) => message.to.includes('english-admin@alpha.mn'))!
+  const toAddress = sent.find((message) => message.to.includes('smith@partner.com'))!
+
+  assert.strictEqual(toMongolian.text, 'Монгол бие.')
+  assert.strictEqual(toMongolian.html, '<p>Монгол</p>')
+  assert.strictEqual(toEnglish.text, 'English body.')
+  const footer = unsubscribeLink('en', app.config.APP_URL, 'english-way-out-long-enough-to-pass')
+  assert.strictEqual(toAddress.text, 'English body.' + footer.text)
+  assert.strictEqual(toAddress.html, '<p>English</p>' + footer.html)
+})
+
+/** A failed row as it was written before messages were kept per language. */
+async function legacyRow (app: any, rule: any, scope: any, fields: Record<string, unknown>) {
+  return app.models.AlertDelivery.collection.insertOne({
+    ...scope,
+    ruleId: rule._id,
+    subject: 'health_changed:at_risk',
+    periodKey: '2026-10-23',
+    channel: 'log',
+    recipients: [],
+    title: 'Legacy title',
+    status: 'failed',
+    attempts: 1,
+    nextAttemptAt: new Date(Date.now() - 60_000),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...fields
+  })
+}
+
+test('a row failed before the change is sent again in the language it was written in', async (t) => {
+  const { app, admin, scope, addRule } = await setup(t)
+  const { rule } = await mixedAudience(app, admin, addRule)
+  const sent = watchSending(t)
+
+  await legacyRow(app, rule, scope, { body: 'Legacy body.', html: '<p>Legacy</p>', language: 'en' })
+
+  const outcome = await retryFailedDeliveries(app, new Date())
+  assert.deepStrictEqual(outcome, { sent: 1, failed: 0, abandoned: 0 })
+
+  // One language for everybody, which is all the row holds.
+  const toMongolian = sent.find((message) => message.to.includes(admin.user.email))!
+  assert.strictEqual(toMongolian.subject, 'Legacy title')
+  assert.strictEqual(toMongolian.text, 'Legacy body.')
+  assert.strictEqual(toMongolian.html, '<p>Legacy</p>')
+
+  const toAddress = sent.find((message) => message.to.includes('smith@partner.com'))!
+  const footer = unsubscribeLink('en', app.config.APP_URL, 'english-way-out-long-enough-to-pass')
+  assert.strictEqual(toAddress.text, 'Legacy body.' + footer.text)
+})
+
+test('a row failed before the change with no language reads as the default', async (t) => {
+  const { app, admin, scope, addRule } = await setup(t)
+  await addRule({ recipients: { roles: ['admin'], userIds: [] } })
+  const rule = await app.models.AlertRule.findOne({})
+  const sent = watchSending(t)
+
+  await legacyRow(app, rule, scope, { body: 'Legacy body.' })
+
+  const outcome = await retryFailedDeliveries(app, new Date())
+  assert.deepStrictEqual(outcome, { sent: 1, failed: 0, abandoned: 0 })
+  assert.deepStrictEqual(sent[0].to, [admin.user.email])
+  assert.strictEqual(sent[0].text, 'Legacy body.')
+})
+
+test('a row that holds no message at all is given up on, not sent empty', async (t) => {
+  const { app, scope, addRule } = await setup(t)
+  const rule = await addRule()
+  const sent = watchSending(t)
+
+  await legacyRow(app, rule, scope, {})
+
+  const outcome = await retryFailedDeliveries(app, new Date())
+
+  assert.deepStrictEqual(outcome, { sent: 0, failed: 0, abandoned: 1 })
+  assert.strictEqual(sent.length, 0)
+
+  const [delivery] = await app.models.AlertDelivery.find({})
+  assert.strictEqual(delivery.status, 'failed')
+  assert.strictEqual(delivery.lastError, 'The message was not kept')
+  assert.strictEqual(delivery.nextAttemptAt, undefined)
+})
+
+test('the languages an event needs are those of the people it would reach', async (t) => {
+  const { app, admin, scope, addRule } = await setup(t)
+  const query = { ...scope, trigger: 'health_changed' as const, status: 'at_risk' }
+
+  // Nobody asked: nothing to write.
+  assert.deepStrictEqual([...await audienceLanguages(app, query)], [])
+
+  const disabled = await app.models.User.create({
+    orgId: admin.organization._id,
+    email: 'closed@alpha.mn',
+    name: 'Closed account',
+    role: 'admin',
+    status: 'disabled',
+    language: 'en'
+  })
+
+  const address = (email: string, status: string) => app.models.Recipient.create({
+    orgId: admin.organization._id,
+    name: 'Somebody',
+    email,
+    language: 'en',
+    status,
+    unsubscribeToken: `${status}-way-out-long-enough-to-pass`,
+    addedBy: admin.user._id
+  })
+  const pending = await address('pending@partner.com', 'pending')
+  const left = await address('left@partner.com', 'unsubscribed')
+
+  const rule = await addRule({
+    recipients: { roles: ['admin'], userIds: [disabled._id], recipientIds: [pending._id, left._id] }
+  })
+
+  // A closed account, an address that never confirmed and one that left are
+  // nobody to write for.
+  assert.deepStrictEqual([...await audienceLanguages(app, query)], ['mn'])
+
+  const confirmed = await address('smith@partner.com', 'verified')
+  await app.models.AlertRule.updateOne(
+    { _id: rule._id },
+    { $push: { 'recipients.recipientIds': confirmed._id } }
+  )
+  assert.deepStrictEqual([...await audienceLanguages(app, query)].sort(), ['en', 'mn'])
+
+  // A rule that would not hear about this event does not add its readers.
+  const english = await app.models.User.create({
+    orgId: admin.organization._id,
+    email: 'english-manager@alpha.mn',
+    name: 'English manager',
+    role: 'manager',
+    language: 'en'
+  })
+  await app.models.AlertRule.deleteOne({ _id: rule._id })
+  await addRule({ recipients: { roles: [], userIds: [english._id] }, condition: { statuses: ['critical'] } })
+  await addRule({ recipients: { roles: [], userIds: [english._id] }, enabled: false })
+  await addRule({ recipients: { roles: [], userIds: [english._id] }, trigger: 'integration_failed' })
+
+  assert.deepStrictEqual([...await audienceLanguages(app, query)], [])
+  assert.deepStrictEqual([...await audienceLanguages(app, { ...query, status: 'critical' })], ['en'])
+
+  // Nor does another organization's rule, or one bound to another project.
+  const outsider = await signIn(app, { org: 'Beta', role: 'admin' })
+  await app.models.User.updateOne({ _id: outsider.user._id }, { language: 'mn' })
+  await app.models.AlertRule.create({
+    orgId: outsider.organization._id,
+    trigger: 'health_changed',
+    channel: 'log',
+    recipients: { roles: ['admin'], userIds: [] },
+    enabled: true
+  })
+  const other = await app.models.Project.create({ orgId: scope.orgId, name: 'Other project' })
+  await addRule({ projectId: other._id })
+
+  assert.deepStrictEqual([...await audienceLanguages(app, query)], [])
 })

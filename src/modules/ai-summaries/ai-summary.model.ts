@@ -41,8 +41,8 @@ export interface RejectedDriver {
  * A generated summary, kept with everything needed to judge it later: which
  * model wrote it, which tools it consulted, and the language it was asked for.
  *
- * The language is stored because a project's setting can change: without it, a
- * Mongolian summary sitting under an English setting looks like a bug.
+ * The language is stored because one week can need several: each report is
+ * written for its reader, and picks the summary written in their language.
  */
 export interface AiSummary {
   _id: Types.ObjectId;

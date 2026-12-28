@@ -1,18 +1,22 @@
 import { Static, Type } from '@sinclair/typebox'
 import { ROLES, USER_STATUSES } from './user.model'
+import { LANGUAGES } from '../../shared/language'
 
 const RoleEnum = Type.Union(ROLES.map((role) => Type.Literal(role)))
+const LanguageEnum = Type.Union(LANGUAGES.map((language) => Type.Literal(language)))
 
 export const InviteUserBody = Type.Object({
   name: Type.String({ minLength: 2, maxLength: 120 }),
   email: Type.String({ format: 'email', maxLength: 200 }),
-  role: RoleEnum
+  role: RoleEnum,
+  language: Type.Optional(LanguageEnum)
 }, { additionalProperties: false })
 export type InviteUserBody = Static<typeof InviteUserBody>
 
 export const UpdateUserBody = Type.Object({
   name: Type.Optional(Type.String({ minLength: 2, maxLength: 120 })),
-  role: Type.Optional(RoleEnum)
+  role: Type.Optional(RoleEnum),
+  language: Type.Optional(LanguageEnum)
 }, { additionalProperties: false })
 export type UpdateUserBody = Static<typeof UpdateUserBody>
 
@@ -29,6 +33,7 @@ export const UserResponse = Type.Object({
   name: Type.String(),
   role: RoleEnum,
   status: Type.Union(USER_STATUSES.map((status) => Type.Literal(status))),
+  language: LanguageEnum,
   lastLoginAt: Type.Union([Type.String(), Type.Null()]),
   createdAt: Type.String()
 })

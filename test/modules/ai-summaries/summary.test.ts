@@ -8,7 +8,7 @@ import { ScriptedChatModel, Turn } from './fake-model'
 import { MetricKey, metricDefinition } from '../../../src/modules/metrics/metric-catalog'
 import { systemPrompt } from '../../../src/modules/ai-summaries/prompt'
 
-async function setup (t: any, options: { llm?: boolean; language?: string } = {}) {
+async function setup (t: any, options: { llm?: boolean } = {}) {
   const app = await build(t)
   await resetDatabase(app)
   const admin = await signIn(app, { org: 'Alpha', role: 'admin' })
@@ -19,7 +19,6 @@ async function setup (t: any, options: { llm?: boolean; language?: string } = {}
   const project = await app.models.Project.create({
     orgId: admin.organization._id,
     name: '112 System',
-    reportLanguage: options.language ?? 'mn',
     llmId: llm?._id
   })
 
@@ -96,7 +95,7 @@ test('the model reaches the data through the tools and its claims are kept', asy
     ])
   ])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   assert.strictEqual(result.validated, true)
   assert.strictEqual(result.drivers.length, 2)
@@ -125,7 +124,7 @@ test('a claim about a metric nobody measured invalidates the summary', async (t)
     { metricKey: 'sprint_velocity', to: 36, note: 'invented' }
   ])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   // A plausible wrong figure is worse here than no summary, so the whole answer
   // is marked unvalidated and the invented claim is dropped.
@@ -139,7 +138,7 @@ test('a value that was never recorded invalidates the summary', async (t) => {
 
   withModel([submit([{ metricKey: 'pending_actions', to: 40, note: 'wrong number' }])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   assert.strictEqual(result.validated, false)
   assert.deepStrictEqual(result.drivers, [])
@@ -151,7 +150,7 @@ test('a rounded value is accepted as reporting the measurement', async (t) => {
 
   withModel([submit([{ metricKey: 'oldest_pending_hours', to: 21, note: 'about a day' }])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   // Rounding 21.2 to 21 is reporting the number, not inventing one.
   assert.strictEqual(result.validated, true)
@@ -164,17 +163,17 @@ test('a summary with no claims at all is not treated as validated', async (t) =>
 
   withModel([submit([])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   assert.strictEqual(result.validated, false)
 })
 
-test('the project language reaches the instructions', async (t) => {
-  const { app, scope, setMetric, withModel } = await setup(t, { language: 'en' })
+test('the language asked for reaches the instructions', async (t) => {
+  const { app, scope, setMetric, withModel } = await setup(t)
   await setMetric('pending_actions', 2)
 
   const fake = withModel([submit([{ metricKey: 'pending_actions', to: 2, note: 'n' }])])
-  await generateSummary(app, scope)
+  await generateSummary(app, { ...scope, language: 'en' })
 
   // Content can be a string or a list of blocks, so it is serialised before
   // being searched.
@@ -191,7 +190,7 @@ test('a project with no model connected says so plainly', async (t) => {
   // Choosing a model on the user's behalf would spend their money on something
   // they never picked, so nothing is chosen for them.
   await assert.rejects(
-    () => generateSummary(app, scope),
+    () => generateSummary(app, { ...scope, language: 'mn' }),
     (err: any) => err.statusCode === 503 && /No model is selected/.test(err.message)
   )
 })
@@ -204,7 +203,7 @@ test('a model that never submits does not produce a summary', async (t) => {
   // stops it rather than the run continuing indefinitely.
   withModel(Array.from({ length: 30 }, () => ({ calls: [{ name: 'get_project_overview' }] })))
 
-  await assert.rejects(() => generateSummary(app, scope))
+  await assert.rejects(() => generateSummary(app, { ...scope, language: 'mn' }))
 })
 
 test('a project of another organization cannot be summarised', async (t) => {
@@ -213,7 +212,8 @@ test('a project of another organization cannot be summarised', async (t) => {
 
   await assert.rejects(() => generateSummary(app, {
     orgId: new Types.ObjectId(),
-    projectId: new Types.ObjectId()
+    projectId: new Types.ObjectId(),
+    language: 'mn'
   }))
 })
 
@@ -222,7 +222,7 @@ test('only Projense\'s own tools are offered when no source server is given', as
   await setMetric('pending_actions', 2)
 
   const fake = withModel([submit([{ metricKey: 'pending_actions', to: 2, note: 'n' }])])
-  await generateSummary(app, scope)
+  await generateSummary(app, { ...scope, language: 'mn' })
 
   assert.ok(fake.boundToolNames.includes('get_project_overview'))
   assert.ok(fake.boundToolNames.includes('compare_periods'))
@@ -243,7 +243,7 @@ test('an older measurement given as the current one invalidates the summary', as
 
   withModel([submit([{ metricKey: 'overdue_ratio', to: 0.1864, note: 'overdue' }])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   // 0.1864 was measured, and six days ago it was the answer. It is not the
   // answer now, and "now" is what a driver's `to` claims to be.
@@ -261,7 +261,7 @@ test('the current value is accepted even when the metric moved', async (t) => {
     { metricKey: 'overdue_ratio', from: 0.1864, to: 0.2542, note: 'rising' }
   ])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   // The comparison is what a reader wants, and both ends of it were measured.
   assert.strictEqual(result.validated, true)
@@ -280,7 +280,7 @@ test('a comparison against a value from before both windows is refused', async (
     { metricKey: 'overdue_ratio', from: 0.05, to: 0.2542, note: 'up fivefold' }
   ])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   // "Up fivefold this week" would be a claim the week cannot support.
   assert.strictEqual(result.validated, false)
@@ -300,7 +300,7 @@ test("a level's period average is refused: it was true on no day", async (t) => 
     { metricKey: 'tasks_overdue', to: 14, note: 'rising week over week' }
   ])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   assert.strictEqual(result.validated, false)
   assert.deepStrictEqual(result.rejected.map((item) => [item.metricKey, item.reason]), [
@@ -322,7 +322,7 @@ test("a level's earlier window is read where it ended, not averaged", async (t) 
     { metricKey: 'tasks_overdue', from: 12.67, to: 19, note: 'rising' }
   ])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   assert.strictEqual(result.validated, false)
   assert.deepStrictEqual(result.rejected.map((item) => [item.metricKey, item.reason]), [
@@ -348,7 +348,7 @@ test('a level compared against where the earlier week ended is accepted', async 
     { metricKey: 'tasks_overdue', from: 16, to: 19, note: 'still climbing' }
   ])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   assert.strictEqual(result.validated, true)
   assert.strictEqual(result.drivers.length, 1)
@@ -365,7 +365,7 @@ test('a metric measured only before the period counts as unmeasured', async (t) 
     { metricKey: 'oldest_pending_hours', to: 76, note: 'oldest' }
   ])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   // A measurement from outside the window is not evidence for a summary about
   // the window, so the claim resting on it goes.
@@ -405,7 +405,7 @@ test('a claim on a metric the catalogue has retired is refused', async (t) => {
     { metricKey: 'activities_reported', to: 3, note: 'three updates' }
   ])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   assert.strictEqual(result.validated, false)
   assert.deepStrictEqual(result.drivers.map((driver) => driver.metricKey), ['tasks_overdue'])
@@ -426,7 +426,7 @@ test('a figure that matches no measurement is named with what was wrong', async 
     { metricKey: 'tasks_overdue', to: 45, note: 'climbing' }
   ])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   assert.strictEqual(result.validated, false)
   assert.deepStrictEqual(result.rejected.map((item) => [item.metricKey, item.reason]), [
@@ -446,7 +446,7 @@ test('a comparison against nothing is told apart from a figure against nothing',
     { metricKey: 'tasks_overdue', from: 4, to: 19, note: 'climbing' }
   ])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   assert.strictEqual(result.validated, false)
   assert.deepStrictEqual(result.rejected.map((item) => [item.metricKey, item.from, item.reason]), [
@@ -462,7 +462,7 @@ test('a summary that survives the check carries nothing rejected', async (t) => 
 
   withModel([submit([{ metricKey: 'tasks_overdue', to: 19, note: 'climbing' }])])
 
-  const result = await generateSummary(app, scope)
+  const result = await generateSummary(app, { ...scope, language: 'mn' })
 
   assert.strictEqual(result.validated, true)
   assert.deepStrictEqual(result.rejected, [])

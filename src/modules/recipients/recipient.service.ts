@@ -4,7 +4,7 @@ import { FastifyInstance } from 'fastify'
 import { Types } from 'mongoose'
 import { mailConfig, resolveChannel } from '../mail'
 import { Recipient } from './recipient.model'
-import { CreateRecipientBody, ListRecipientsQuery } from './recipient.schema'
+import { CreateRecipientBody, ListRecipientsQuery, UpdateRecipientBody } from './recipient.schema'
 import {
   verificationHtml,
   verificationSubject,
@@ -32,6 +32,7 @@ function toResponse (recipient: Recipient) {
     name: recipient.name,
     email: recipient.email,
     title: recipient.title ?? null,
+    language: recipient.language ?? DEFAULT_LANGUAGE,
     status: recipient.status,
     verifiedAt: recipient.verifiedAt?.toISOString() ?? null,
     unsubscribedAt: recipient.unsubscribedAt?.toISOString() ?? null,
@@ -60,6 +61,7 @@ export async function createRecipient (
       name: body.name,
       email,
       title: body.title,
+      language: body.language,
       status: 'pending',
       verificationToken: token(),
       verificationSentAt: new Date(),
@@ -90,14 +92,17 @@ export async function sendVerification (fastify: FastifyInstance, id: Types.Obje
 
   if (recipient.status === 'verified') return
 
-  const organization = await fastify.models.Organization.findById(recipient.orgId)
+  // Scoped to the organization, so the name printed can only be a colleague's.
+  const [organization, inviter] = await Promise.all([
+    fastify.models.Organization.findById(recipient.orgId),
+    fastify.models.User.findOne({ _id: recipient.addedBy, orgId: recipient.orgId }).select('name')
+  ])
 
   const data = {
     name: recipient.name,
     organizationName: organization?.name ?? 'An organization',
-    // The address has no project of its own, and nobody has said what this
-    // person reads. See `DEFAULT_LANGUAGE`.
-    language: DEFAULT_LANGUAGE,
+    invitedBy: inviter?.name,
+    language: recipient.language ?? DEFAULT_LANGUAGE,
     appUrl: fastify.config.APP_URL,
     token: recipient.verificationToken!
   }
@@ -174,7 +179,7 @@ export async function verifyByToken (
     resource: { id: recipient._id, name: recipient.name }
   })
 
-  return { confirmed: true, email: recipient.email }
+  return { confirmed: true, email: recipient.email, language: recipient.language ?? DEFAULT_LANGUAGE }
 }
 
 /**
@@ -207,7 +212,7 @@ export async function unsubscribeByToken (
     resource: { id: recipient._id, name: recipient.name }
   })
 
-  return { unsubscribed: true, email: recipient.email }
+  return { unsubscribed: true, email: recipient.email, language: recipient.language ?? DEFAULT_LANGUAGE }
 }
 
 export async function listRecipients (
@@ -234,7 +239,7 @@ export async function updateRecipient (
   fastify: FastifyInstance,
   orgId: string,
   id: string,
-  body: { name?: string; title?: string }
+  body: UpdateRecipientBody
 ) {
   const recipient = await fastify.models.Recipient.findOneAndUpdate(
     { _id: toObjectId(fastify, id), orgId },

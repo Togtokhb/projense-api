@@ -5,6 +5,7 @@ import { Organization } from '../organizations/organization.model'
 import { User } from '../users/user.model'
 import { hashPassword, verifyPassword } from '../../shared/password'
 import { PublicUser, LoginBody } from './auth.schema'
+import { DEFAULT_LANGUAGE } from '../../shared/language'
 
 /**
  * A precomputed hash of a random value. Login verifies against it when no user
@@ -24,6 +25,7 @@ export function toPublicUser (user: User, organization: Organization): PublicUse
     email: user.email,
     name: user.name,
     role: user.role,
+    language: user.language ?? DEFAULT_LANGUAGE,
     organization: {
       id: organization._id.toHexString(),
       name: organization.name,

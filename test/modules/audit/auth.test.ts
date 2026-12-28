@@ -143,7 +143,7 @@ test('a reader leaving is recorded as the reader, not as nobody', async (t) => {
     method: 'POST',
     url: '/api/recipients',
     headers: admin.headers,
-    payload: { name: 'Б. Ганбаатар', email: 'ganbaatar@example.mn' }
+    payload: { name: 'Б. Ганбаатар', email: 'ganbaatar@example.mn', language: 'mn' }
   })
   const id = JSON.parse(added.payload).id
 

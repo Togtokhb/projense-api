@@ -18,6 +18,7 @@ function toResponse (user: User): UserResponse {
     name: user.name,
     role: user.role,
     status: user.status,
+    language: user.language ?? DEFAULT_LANGUAGE,
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
     createdAt: user.createdAt.toISOString()
   }
@@ -100,6 +101,7 @@ export async function inviteUser (
       email,
       name: body.name,
       role: body.role,
+      language: body.language,
       status: 'invited',
       invitedBy: actor.sub
     })
@@ -125,7 +127,7 @@ async function sendInvitation (fastify: FastifyInstance, user: User, createdBy?:
   ])
 
   const token = await issueToken(fastify, user, 'invitation', createdBy)
-  const language = DEFAULT_LANGUAGE
+  const language = user.language ?? DEFAULT_LANGUAGE
 
   const data = {
     name: user.name,

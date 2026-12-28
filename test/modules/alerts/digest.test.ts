@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import * as assert from 'node:assert'
 import { build, connectLlm, resetDatabase, signIn } from '../../helper'
 import { ScriptedChatModel, Turn } from '../ai-summaries/fake-model'
+import { BaseMessage } from '@langchain/core/messages'
+import { ChatResult } from '@langchain/core/outputs'
 import { setChatModelFactory } from '../../../src/modules/llms/resolve'
 import { startStubProvider, StubProvider } from '../../providers/allcall-pms/stub-server'
 import { allcall } from '../../providers/allcall-pms/models'
@@ -11,6 +13,7 @@ import { retryFailedDeliveries } from '../../../src/modules/alerts/dispatcher.se
 import { CHANNELS } from '../../../src/modules/mail'
 import { ChannelConfig, ChannelMessage } from '../../../src/modules/mail/types'
 import { retryDelayMs } from '../../../src/shared/retry'
+import { unsubscribeLink } from '../../../src/modules/mail/templates/subscription'
 
 /** The local day of the week right now, in the deployment's zone. */
 function dayOfWeekNow (app: any): number {
@@ -97,7 +100,7 @@ test('the weekly report carries what the rest of the product says', async (t) =>
   // The figures in the report are the stored ones, so a reader who opens the
   // project afterwards sees the same numbers.
   const overdue = await app.models.MetricSnapshot.findOne({ metricKey: 'tasks_overdue' })
-  assert.match(delivery!.body, new RegExp(String(Math.round(overdue!.value))))
+  assert.match(delivery!.messages!.mn!.body, new RegExp(String(Math.round(overdue!.value))))
 })
 
 test('the report covers the last complete week, not the days since', async (t) => {
@@ -122,11 +125,11 @@ test('the report covers the last complete week, not the days since', async (t) =
   const delivery = await app.models.AlertDelivery.findOne({ subject: `digest:${projectId}` })
   const week = reportWeeks(sendAt, app.config.TIMEZONE).reporting
 
-  assert.ok(delivery!.body.includes(`${week.firstDay} — ${week.lastDay}`), delivery!.body)
+  assert.ok(delivery!.messages!.mn!.body.includes(`${week.firstDay} — ${week.lastDay}`), delivery!.messages!.mn!.body)
   // Matched against the line that would carry it rather than the whole body:
   // the project's link holds a random id, and "99" turns up in one often
   // enough to pass or fail this by luck.
-  assert.doesNotMatch(delivery!.body, /Хугацаа хэтэрсэн ажил: 99/)
+  assert.doesNotMatch(delivery!.messages!.mn!.body, /Хугацаа хэтэрсэн ажил: 99/)
   assert.strictEqual(await app.models.AlertDelivery.countDocuments({ periodKey: week.firstDay }), 1)
 })
 
@@ -202,10 +205,10 @@ test('a week with no figures says why rather than going silent', async (t) => {
 
   const delivery = await app.models.AlertDelivery.findOne({ subject: `digest:${projectId}` })
   assert.match(delivery!.title, /Өгөгдөл ирэхгүй байна/)
-  assert.match(delivery!.body, /15 хоногийн өмнө/)
+  assert.match(delivery!.messages!.mn!.body, /15 хоногийн өмнө/)
   // The report's own sections are the thing that is missing, so none of them
   // may appear: a verdict beside that sentence reads as the state today.
-  assert.doesNotMatch(delivery!.body, /Төслийн байдал|Гол үзүүлэлт/)
+  assert.doesNotMatch(delivery!.messages!.mn!.body, /Төслийн байдал|Гол үзүүлэлт/)
 })
 
 test('a connection that was switched off is not reported as gone quiet', async (t) => {
@@ -227,7 +230,7 @@ test('a connection that has never been read says so in its own words', async (t)
   await sendDigest(app, rule, sendAt)
 
   const delivery = await app.models.AlertDelivery.findOne({ subject: `digest:${projectId}` })
-  assert.match(delivery!.body, /нэг ч удаа өгөгдөл татагдаагүй/)
+  assert.match(delivery!.messages!.mn!.body, /нэг ч удаа өгөгдөл татагдаагүй/)
 })
 
 test('an unverified summary still reaches the report', async (t) => {
@@ -259,7 +262,7 @@ test('an unverified summary still reaches the report', async (t) => {
   // Dropped silently, it left the reader believing no summary had been written
   // at all — and this report is read by people who read its opening paragraph
   // and little else.
-  assert.ok(delivery!.body.includes('A figure nobody measured.'))
+  assert.ok(delivery!.messages!.mn!.body.includes('A figure nobody measured.'))
 })
 
 test('a rule bound to one project reports only that one', async (t) => {
@@ -374,7 +377,7 @@ test('the report carries a summary written for it', async (t) => {
   assert.strictEqual(stored!.periodDays, 7)
 
   const [delivery] = await app.models.AlertDelivery.find({})
-  assert.match(delivery.body, /Саатал батлалтын шатанд байна/)
+  assert.match(delivery.messages!.mn!.body, /Саатал батлалтын шатанд байна/)
 })
 
 test('a second tick that day neither sends nor pays again', async (t) => {
@@ -429,7 +432,7 @@ test('a summary written by hand this morning is reused, not rewritten', async (t
   assert.strictEqual(await app.models.AiSummary.countDocuments({ projectId }), 1)
 
   const [delivery] = await app.models.AlertDelivery.find({})
-  assert.match(delivery.body, /Өнөө өглөө хүн дуудсан/)
+  assert.match(delivery.messages!.mn!.body, /Өнөө өглөө хүн дуудсан/)
 })
 
 test("today's unverified summary is not paid for twice", async (t) => {
@@ -465,7 +468,7 @@ test("today's unverified summary is not paid for twice", async (t) => {
   assert.strictEqual(await app.models.AiSummary.countDocuments({ projectId }), 1)
 
   const [delivery] = await app.models.AlertDelivery.find({})
-  assert.match(delivery.body, /Тоо нь тулгагдсангүй/)
+  assert.match(delivery.messages!.mn!.body, /Тоо нь тулгагдсангүй/)
 })
 
 test('a project with no model still gets its report', async (t) => {
@@ -479,7 +482,7 @@ test('a project with no model still gets its report', async (t) => {
 
   assert.strictEqual(sent, 1)
   const [delivery] = await app.models.AlertDelivery.find({})
-  assert.match(delivery.body, /112 System/)
+  assert.match(delivery.messages!.mn!.body, /112 System/)
 })
 
 test('a model that fails does not take the report with it', async (t) => {
@@ -496,7 +499,7 @@ test('a model that fails does not take the report with it', async (t) => {
   assert.strictEqual(await app.models.AiSummary.countDocuments({ projectId }), 0)
 
   const [delivery] = await app.models.AlertDelivery.find({})
-  assert.match(delivery.body, /112 System/)
+  assert.match(delivery.messages!.mn!.body, /112 System/)
 })
 
 test('a summary whose numbers cannot be verified is still sent', async (t) => {
@@ -524,7 +527,7 @@ test('a summary whose numbers cannot be verified is still sent', async (t) => {
   // It goes out. Which of its figures held is recorded on the summary and
   // shown in the interface, not spelled out in the report.
   const [delivery] = await app.models.AlertDelivery.find({})
-  assert.match(delivery.body, /999 цаг болжээ/)
+  assert.match(delivery.messages!.mn!.body, /999 цаг болжээ/)
 })
 
 test('a report the mail service refused is sent again, not lost', async (t) => {
@@ -558,7 +561,7 @@ test('a report the mail service refused is sent again, not lost', async (t) => {
   // Sent from the row, so the week's figures were not read again and the model
   // was not paid again.
   assert.strictEqual(await app.models.AiSummary.countDocuments({ projectId }), 0)
-  assert.ok(sent!.body.includes('112 System') || sent!.title.includes('112 System'))
+  assert.ok(sent!.messages!.mn!.body.includes('112 System') || sent!.title.includes('112 System'))
 })
 
 test('a report rule is refused without the day it goes out on', async (t) => {
@@ -813,7 +816,7 @@ test('the report states the figure the rest of the product states', async (t) =>
   const delivery = await app.models.AlertDelivery.findOne({ subject: /^digest:/ })
   // The same number the portfolio shows. A reader with both open must not find
   // two different figures under the same word.
-  assert.match(delivery!.body, /14%/)
+  assert.match(delivery!.messages!.mn!.body, /14%/)
 })
 
 test('the report says where a figure stands, not what it averaged', async (t) => {
@@ -853,8 +856,8 @@ test('the report says where a figure stands, not what it averaged', async (t) =>
   // Fourteen, where it ended the week. The average of the two is twelve, which
   // is neither where the week started nor where it finished — and the line is
   // labelled "progress", not "average progress".
-  assert.match(delivery!.body, /14%/)
-  assert.doesNotMatch(delivery!.body, /12%/)
+  assert.match(delivery!.messages!.mn!.body, /14%/)
+  assert.doesNotMatch(delivery!.messages!.mn!.body, /12%/)
 })
 
 async function addRuleFor (app: any, admin: any) {
@@ -901,8 +904,8 @@ test('a rule stored without a day never loads, rather than being filtered out', 
   assert.deepStrictEqual(await dueDigests(app, monday), [])
 })
 
-test("the report carries the provider's own figures, in the project's language", async (t) => {
-  const { app, admin, projectId, sync, sendAt } = await setup(t)
+test("the report carries the provider's own figures, in the reader's language", async (t) => {
+  const { app, admin, sync, sendAt } = await setup(t)
   await sync()
   const rule = await addRuleFor(app, admin)
 
@@ -910,16 +913,17 @@ test("the report carries the provider's own figures, in the project's language",
   const mongolian = await app.models.AlertDelivery.findOne({ subject: /^digest:/ })
 
   // AllCall's approval figures, labelled by AllCall, under the core's own.
-  assert.match(mongolian!.body, /Батлалт хүлээж буй ажил/)
-  assert.match(mongolian!.body, /Хамгийн эртний батлалт хүлээж буй ажил/)
+  assert.match(mongolian!.messages!.mn!.body, /Батлалт хүлээж буй ажил/)
+  assert.match(mongolian!.messages!.mn!.body, /Хамгийн эртний батлалт хүлээж буй ажил/)
 
   await app.models.AlertDelivery.deleteMany({})
-  await app.models.Project.updateOne({ _id: projectId }, { reportLanguage: 'en' })
+  // The reader's language, not the project's.
+  await app.models.User.updateOne({ _id: admin.user._id }, { language: 'en' })
   await sendDigest(app, rule, sendAt)
   const english = await app.models.AlertDelivery.findOne({ subject: /^digest:/ })
 
-  assert.match(english!.body, /Work waiting for approval/)
-  assert.match(english!.body, /Longest wait for approval/)
+  assert.match(english!.messages!.en!.body, /Work waiting for approval/)
+  assert.match(english!.messages!.en!.body, /Longest wait for approval/)
 })
 
 test('the report names the work finished, late and planned', async (t) => {
@@ -950,7 +954,7 @@ test('the report names the work finished, late and planned', async (t) => {
   await task({ title: 'Sprint work', startDate: day(reporting.firstDay), dueDate: day(plan.firstDay) })
 
   await sendDigest(app, rule, sendAt)
-  const { body, html } = (await app.models.AlertDelivery.findOne({ subject: /^digest:/ }))!
+  const { body, html } = (await app.models.AlertDelivery.findOne({ subject: /^digest:/ }))!.messages!.mn!
 
   assert.match(body, /- 0\.1 Closed in the week — \d\d\/\d\d/)
   assert.ok(!body.includes('Closed the week before'))
@@ -1003,7 +1007,7 @@ async function lateWorkWaiting (t: any) {
 
   const send = async () => {
     await sendDigest(app, rule, sendAt)
-    return (await app.models.AlertDelivery.findOne({ subject: /^digest:/ }))!
+    return (await app.models.AlertDelivery.findOne({ subject: /^digest:/ }))!.messages!.mn!
   }
 
   return { app, send }
@@ -1029,4 +1033,243 @@ test('a provider that cannot say what is waiting does not take the report with i
 
   assert.match(body, /Waits on a reviewer — \d+ хоног\n/)
   assert.ok(!body.includes('Батлалт хүлээж байна'))
+})
+
+/** What the channel was handed, so each reader's own copy can be read. */
+function watchSending (t: any): ChannelMessage[] {
+  const original = CHANNELS.log.send
+  const sent: ChannelMessage[] = []
+  CHANNELS.log.send = async (message: ChannelMessage) => { sent.push(message) }
+  t.after(() => { CHANNELS.log.send = original })
+  return sent
+}
+
+/**
+ * A model that writes a different summary each time it is asked, and counts
+ * how often that was — the cost of a report is one call per language.
+ */
+async function countingModel (app: any, projectId: string) {
+  const turn = await truthfulTurn(app, projectId) as { final: Record<string, unknown> }
+  const calls: number[] = []
+
+  setChatModelFactory(() => {
+    calls.push(1)
+    return new ScriptedChatModel([{ final: { ...turn.final, summary: `Written on call ${calls.length}.` } }]) as never
+  })
+
+  return { calls: () => calls.length }
+}
+
+/** The administrator (Mongolian by default) and an English-reading address. */
+async function addMixedRule (app: any, admin: any) {
+  const recipient = await app.models.Recipient.create({
+    orgId: admin.organization._id,
+    name: 'J. Smith',
+    email: 'smith@partner.com',
+    language: 'en',
+    status: 'verified',
+    verifiedAt: new Date(),
+    unsubscribeToken: 'english-way-out-long-enough-to-pass',
+    addedBy: admin.user._id
+  })
+
+  return app.models.AlertRule.create({
+    orgId: admin.organization._id,
+    trigger: 'digest',
+    condition: { dayOfWeek: dayOfWeekNow(app), hourLocal: 0 },
+    channel: 'log',
+    recipients: { roles: ['admin'], userIds: [], recipientIds: [recipient._id] },
+    enabled: true
+  })
+}
+
+test('when everybody reads Mongolian, the model is asked once and nothing is written in English', async (t) => {
+  const { app, projectId, addRule, sendAt } = await setupWithModel(t)
+  const rule = await addRule()
+  const model = await countingModel(app, projectId)
+
+  const { sent } = await sendDigest(app, rule, sendAt)
+
+  assert.strictEqual(sent, 1)
+  assert.strictEqual(model.calls(), 1)
+  assert.strictEqual(await app.models.AiSummary.countDocuments({ projectId, language: 'mn' }), 1)
+  assert.strictEqual(await app.models.AiSummary.countDocuments({ projectId, language: 'en' }), 0)
+
+  const [delivery] = await app.models.AlertDelivery.find({})
+  assert.deepStrictEqual(Object.keys(delivery.toObject().messages), ['mn'])
+})
+
+test('readers of two languages each get the report and the summary in their own', async (t) => {
+  const { app, admin, projectId, sendAt } = await setupWithModel(t)
+  const rule = await addMixedRule(app, admin)
+  const model = await countingModel(app, projectId)
+  const sent = watchSending(t)
+
+  const outcome = await sendDigest(app, rule, sendAt)
+
+  assert.strictEqual(outcome.sent, 1)
+  // One summary per language somebody reads, and no more.
+  assert.strictEqual(model.calls(), 2)
+
+  const mongolian = await app.models.AiSummary.findOne({ projectId, language: 'mn' })
+  const english = await app.models.AiSummary.findOne({ projectId, language: 'en' })
+  assert.ok(mongolian && english, 'expected a summary in each language')
+  assert.notStrictEqual(mongolian!.summary, english!.summary)
+
+  const toAdmin = sent.find((message) => message.to.includes(admin.user.email))!
+  const toAddress = sent.find((message) => message.to.includes('smith@partner.com'))!
+
+  assert.ok(toAdmin.text.includes(mongolian!.summary), toAdmin.text)
+  assert.ok(!toAdmin.text.includes(english!.summary))
+  assert.ok(toAddress.text.includes(english!.summary), toAddress.text)
+  assert.ok(!toAddress.text.includes(mongolian!.summary))
+
+  // The report around it is in the reader's language too, way out included.
+  const [delivery] = await app.models.AlertDelivery.find({})
+  assert.strictEqual(toAdmin.subject, delivery.messages!.mn!.title)
+  assert.strictEqual(toAddress.subject, delivery.messages!.en!.title)
+  assert.notStrictEqual(delivery.messages!.mn!.title, delivery.messages!.en!.title)
+  assert.match(toAdmin.text, /ГОЛ ҮЗҮҮЛЭЛТ/)
+  assert.match(toAddress.text, /KEY NUMBERS/)
+  assert.doesNotMatch(toAddress.text, /ГОЛ ҮЗҮҮЛЭЛТ/)
+  assert.ok(toAddress.text.endsWith(
+    unsubscribeLink('en', app.config.APP_URL, 'english-way-out-long-enough-to-pass').text
+  ))
+})
+
+test('a report nobody would read is not built, and the model is not paid', async (t) => {
+  const { app, admin, projectId, addRule, sendAt } = await setupWithModel(t)
+  const rule = await addRule()
+  const model = await countingModel(app, projectId)
+
+  // The only person the rule names can no longer receive anything.
+  await app.models.User.updateOne({ _id: admin.user._id }, { status: 'disabled' })
+
+  const outcome = await sendDigest(app, rule, sendAt)
+
+  assert.strictEqual(outcome.sent, 0)
+  assert.strictEqual(model.calls(), 0)
+  assert.strictEqual(await app.models.AiSummary.countDocuments(), 0)
+  assert.strictEqual(await app.models.AlertDelivery.countDocuments(), 0)
+})
+
+test('a language already summarised today is not paid for again, the other one is', async (t) => {
+  const { app, admin, projectId, llm, sendAt } = await setupWithModel(t)
+  const rule = await addMixedRule(app, admin)
+
+  await app.models.AiSummary.create({
+    orgId: admin.organization._id,
+    projectId,
+    headline: 'Өглөөний дүгнэлт',
+    summary: 'Өнөө өглөө бичигдсэн.',
+    drivers: [],
+    severity: 'neutral',
+    language: 'mn',
+    provider: 'claude',
+    model: 'claude-sonnet-5',
+    llmId: llm._id,
+    toolCalls: [],
+    validated: true,
+    periodDays: 7,
+    generatedAt: sendAt
+  })
+
+  const model = await countingModel(app, projectId)
+  const sent = watchSending(t)
+
+  await sendDigest(app, rule, sendAt)
+
+  // Today's Mongolian one stands; only English had nothing yet.
+  assert.strictEqual(model.calls(), 1)
+  assert.strictEqual(await app.models.AiSummary.countDocuments({ projectId, language: 'mn' }), 1)
+  assert.strictEqual(await app.models.AiSummary.countDocuments({ projectId, language: 'en' }), 1)
+
+  const toAdmin = sent.find((message) => message.to.includes(admin.user.email))!
+  assert.match(toAdmin.text, /Өнөө өглөө бичигдсэн/)
+})
+
+/**
+ * A model that, before answering, passes through a gate told which language
+ * it was asked to write in — read from the instructions, since that is the only
+ * place the language reaches the model.
+ */
+class GatedModel extends ScriptedChatModel {
+  constructor (turns: Turn[], private readonly gate: (language: 'mn' | 'en') => Promise<void>) {
+    super(turns)
+  }
+
+  async _generate (messages: BaseMessage[]): Promise<ChatResult> {
+    const instructions = JSON.stringify(messages.map((message) => message.content))
+    await this.gate(/in English\./.test(instructions) ? 'en' : 'mn')
+    return super._generate(messages)
+  }
+}
+
+async function gatedModel (app: any, projectId: string, gate: (language: 'mn' | 'en') => Promise<void>) {
+  const turn = await truthfulTurn(app, projectId) as { final: Record<string, unknown> }
+  setChatModelFactory(() => new GatedModel([{ final: { ...turn.final } }], gate) as never)
+}
+
+test('the summaries for two languages are written at the same time, not one after the other', async (t) => {
+  const { app, admin, projectId, sendAt } = await setupWithModel(t)
+  const rule = await addMixedRule(app, admin)
+
+  // Each call waits until the other has started. Run one after the other, the
+  // first waits out the grace period alone and the overlap is never seen.
+  const started = new Set<string>()
+  let release!: () => void
+  const bothStarted = new Promise<void>((resolve) => { release = resolve })
+  let inFlight = 0
+  let mostAtOnce = 0
+
+  await gatedModel(app, projectId, async (language) => {
+    started.add(language)
+    inFlight++
+    mostAtOnce = Math.max(mostAtOnce, inFlight)
+    if (started.size === 2) release()
+
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 3000)
+      bothStarted.then(() => { clearTimeout(timer); resolve() }, () => {})
+    })
+    inFlight--
+  })
+
+  const outcome = await sendDigest(app, rule, sendAt)
+
+  // A mixed audience must wait on the model for one timeout at most, not one
+  // per language.
+  assert.strictEqual(mostAtOnce, 2, 'expected both summaries to be in flight together')
+  assert.deepStrictEqual([...started].sort(), ['en', 'mn'])
+  assert.strictEqual(outcome.sent, 1)
+  assert.strictEqual(await app.models.AiSummary.countDocuments({ projectId, language: 'mn' }), 1)
+  assert.strictEqual(await app.models.AiSummary.countDocuments({ projectId, language: 'en' }), 1)
+})
+
+test('one language failing at the model does not take the other language, or the report, with it', async (t) => {
+  const { app, admin, projectId, sendAt } = await setupWithModel(t)
+  const rule = await addMixedRule(app, admin)
+  const sent = watchSending(t)
+
+  await gatedModel(app, projectId, async (language) => {
+    if (language === 'en') throw new Error('the provider is unreachable')
+  })
+
+  const outcome = await sendDigest(app, rule, sendAt)
+
+  assert.strictEqual(outcome.sent, 1)
+
+  const mongolian = await app.models.AiSummary.findOne({ projectId, language: 'mn' })
+  assert.ok(mongolian, 'expected the Mongolian summary to be written anyway')
+  assert.strictEqual(await app.models.AiSummary.countDocuments({ projectId, language: 'en' }), 0)
+
+  const toAdmin = sent.find((message) => message.to.includes(admin.user.email))!
+  const toAddress = sent.find((message) => message.to.includes('smith@partner.com'))!
+
+  assert.ok(toAdmin.text.includes(mongolian!.summary), toAdmin.text)
+  // The English reader still gets their report, in English, without a summary
+  // rather than with somebody else's.
+  assert.ok(toAddress, 'expected the English reader to still get the report')
+  assert.match(toAddress.text, /KEY NUMBERS/)
+  assert.ok(!toAddress.text.includes(mongolian!.summary))
 })

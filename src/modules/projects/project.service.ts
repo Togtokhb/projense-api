@@ -23,7 +23,6 @@ function toResponse (project: Project): ProjectResponse {
     startDate: project.startDate?.toISOString() ?? null,
     targetDate: project.targetDate?.toISOString() ?? null,
     managerId: project.managerId?.toHexString() ?? null,
-    reportLanguage: project.reportLanguage ?? 'mn',
     llmId: project.llmId?.toHexString() ?? null,
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString()

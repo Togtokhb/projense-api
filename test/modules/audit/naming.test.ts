@@ -55,7 +55,7 @@ test('a removed record is named by the service, since the reply cannot', async (
     method: 'POST',
     url: '/api/recipients',
     headers: admin.headers,
-    payload: { name: 'Б. Ганбаатар', email: 'ganbaatar@example.mn' }
+    payload: { name: 'Б. Ганбаатар', email: 'ganbaatar@example.mn', language: 'mn' }
   })
   const id = JSON.parse(added.payload).id
 

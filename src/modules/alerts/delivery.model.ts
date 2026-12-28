@@ -1,5 +1,18 @@
 import { Connection, Schema, Types } from 'mongoose'
-import { DEFAULT_LANGUAGE, LANGUAGES, Language } from '../../shared/language'
+import { LANGUAGES, Language } from '../../shared/language'
+
+/** One language's version of what was sent. */
+export interface DeliveryMessage {
+  title: string;
+  /** The plain-text part. */
+  body: string;
+  /**
+   * And the rich part, where one was built — today only the weekly report. A
+   * second attempt sends it again, and a report arriving as bare text the
+   * second time reads like something broke.
+   */
+  html?: string;
+}
 
 /**
  * A record of one thing sent to one set of people, once.
@@ -21,21 +34,20 @@ export interface AlertDelivery {
 
   channel: string;
   recipients: string[];
+  /** For the list of deliveries: the default language's title, or the first there is. */
   title: string;
-  /** The message as it was sent: the plain-text part. */
-  body: string;
   /**
-   * And the rich part, where one was built — today only the weekly report. A
-   * second attempt sends it again, and a report arriving as bare text the
-   * second time reads like something broke.
+   * The message in every language its readers needed, kept so a second
+   * attempt sends each reader the same thing again.
    */
+  messages?: Partial<Record<Language, DeliveryMessage>>;
+  /**
+   * How a row was written before `messages`: one language for everybody.
+   * No longer written; read only to retry a row left failed across the change.
+   */
+  body?: string;
   html?: string;
-  /**
-   * The language it was written in, kept for the same reason the message is:
-   * a second attempt sends the same thing, down to the line at the bottom
-   * telling somebody how to stop receiving it.
-   */
-  language: Language;
+  language?: Language;
 
   status: 'sent' | 'failed' | 'skipped' | 'sending';
   attempts: number;
@@ -59,6 +71,20 @@ export interface AlertDelivery {
   createdAt: Date;
 }
 
+const messageSchema = new Schema<DeliveryMessage>(
+  {
+    title: { type: String, required: true },
+    body: { type: String, required: true },
+    html: { type: String }
+  },
+  { _id: false }
+)
+
+const messagesSchema = new Schema(
+  Object.fromEntries(LANGUAGES.map((language) => [language, { type: messageSchema }])),
+  { _id: false }
+)
+
 const deliverySchema = new Schema<AlertDelivery>(
   {
     orgId: { type: Schema.Types.ObjectId, required: true },
@@ -71,9 +97,10 @@ const deliverySchema = new Schema<AlertDelivery>(
     channel: { type: String, required: true },
     recipients: [{ type: String }],
     title: { type: String, required: true },
-    body: { type: String, required: true },
+    messages: { type: messagesSchema },
+    body: { type: String },
     html: { type: String },
-    language: { type: String, enum: LANGUAGES, default: DEFAULT_LANGUAGE },
+    language: { type: String, enum: LANGUAGES },
 
     status: {
       type: String,

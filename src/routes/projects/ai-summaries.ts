@@ -12,6 +12,7 @@ import {
   toResponse
 } from '../../modules/ai-summaries/summary.service'
 import { ProjectParams } from '../../shared/openapi'
+import { DEFAULT_LANGUAGE } from '../../shared/language'
 
 /**
  * Mounted under /projects by the project routes.
@@ -52,7 +53,8 @@ const aiSummaries: FastifyPluginAsync = async (fastify): Promise<void> => {
       projectId: new Types.ObjectId(id)
     }
 
-    const generated = await generateSummary(fastify, { ...scope, periodDays })
+    // In the language the interface reads, which is the one `latestSummary` shows.
+    const generated = await generateSummary(fastify, { ...scope, periodDays, language: DEFAULT_LANGUAGE })
     const saved = await saveSummary(fastify, scope, generated, generated.language, periodDays)
 
     return toResponse(saved)

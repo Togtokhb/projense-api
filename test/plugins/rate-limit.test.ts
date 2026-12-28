@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert'
-import { build, resetDatabase, signUp } from '../helper'
+import { build, resetDatabase, signIn, signUp } from '../helper'
 
 const account = {
   org: 'Rate Limited',
@@ -86,4 +86,24 @@ test('callers behind a trusted proxy are limited separately, and a forged header
 
   assert.ok(codes.includes(429), 'rotating the leading entry escaped the limit')
   assert.strictEqual((await reset('203.0.113.2')).statusCode, 200)
+})
+
+test('adding report addresses repeatedly is refused', async (t) => {
+  const app = await setup(t)
+  const manager = await signIn(app, { org: 'Alpha', role: 'manager' })
+
+  // Each address added is mailed at once, to an address the caller chose.
+  const codes: number[] = []
+  for (let i = 0; i < 22; i++) {
+    const res = await app.inject({
+      url: '/api/recipients',
+      method: 'POST',
+      headers: { authorization: `Bearer ${manager.token}` },
+      payload: { name: `Reader ${i}`, email: `reader-${i}@example.com`, language: 'mn' }
+    })
+    codes.push(res.statusCode)
+  }
+
+  assert.ok(codes.includes(429))
+  assert.strictEqual(codes.filter((code) => code === 201).length, 20)
 })

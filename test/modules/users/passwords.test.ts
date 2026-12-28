@@ -284,8 +284,8 @@ test('a reset goes out in the default language, nobody having said otherwise', a
 
   await forgot('ganbold@alpha.mn')
 
-  // Nobody has stated what this person reads: an account holds no language,
-  // and this message belongs to no project. See `DEFAULT_LANGUAGE`.
+  // Nobody has stated what this person reads, so the account holds the
+  // default. See `DEFAULT_LANGUAGE`.
   const message = sent[sent.length - 1]
   const other = LANGUAGES.find((language) => language !== DEFAULT_LANGUAGE)!
 
@@ -293,4 +293,15 @@ test('a reset goes out in the default language, nobody having said otherwise', a
   // Asserted against the constant rather than against "English", so moving the
   // default is a decision somebody makes rather than a test somebody deletes.
   assert.notStrictEqual(message.subject, passwordResetSubject(other))
+})
+
+test('a reset goes out in the language stored on the person', async (t) => {
+  const { app, sent, forgot } = await setup(t)
+
+  await app.models.User.updateOne({ email: 'ganbold@alpha.mn' }, { language: 'en' })
+  await forgot('ganbold@alpha.mn')
+
+  const message = sent[sent.length - 1]
+  assert.strictEqual(message.subject, passwordResetSubject('en'))
+  assert.notStrictEqual(passwordResetSubject('en'), passwordResetSubject('mn'))
 })

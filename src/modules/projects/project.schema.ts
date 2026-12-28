@@ -1,6 +1,5 @@
 import { Static, TSchema, Type } from '@sinclair/typebox'
 import { PROJECT_HEALTHS, PROJECT_STATUSES } from './project.model'
-import { LANGUAGES } from '../../shared/language'
 
 const StatusEnum = Type.Union(PROJECT_STATUSES.map((status) => Type.Literal(status)))
 const HealthEnum = Type.Union(PROJECT_HEALTHS.map((health) => Type.Literal(health)))
@@ -31,7 +30,6 @@ export const CreateProjectBody = Type.Object({
   startDate: Nullable(Type.String({ format: 'date-time' })),
   targetDate: Nullable(Type.String({ format: 'date-time' })),
   managerId: Nullable(Type.String()),
-  reportLanguage: Type.Optional(Type.Union(LANGUAGES.map((language) => Type.Literal(language)))),
   llmId: Nullable(Type.String())
 }, { additionalProperties: false })
 export type CreateProjectBody = Static<typeof CreateProjectBody>
@@ -51,7 +49,6 @@ export const ProjectResponse = Type.Object({
   startDate: Type.Union([Type.String(), Type.Null()]),
   targetDate: Type.Union([Type.String(), Type.Null()]),
   managerId: Type.Union([Type.String(), Type.Null()]),
-  reportLanguage: Type.Union(LANGUAGES.map((language) => Type.Literal(language))),
   llmId: Type.Union([Type.String(), Type.Null()]),
   /** Put away, without losing what the work was doing at the time. */
   archived: Type.Boolean(),

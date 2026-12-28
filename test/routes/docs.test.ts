@@ -162,3 +162,40 @@ test('the browsable page is served', async (t) => {
   // Fastify redirects to the trailing slash before serving the page.
   assert.ok([200, 302].includes(response.statusCode))
 })
+
+test('the reference says who reads in which language, and that projects no longer do', async (t) => {
+  const app = await build(t, { DOCS_ENABLED: 'true' })
+
+  const document = await spec(app)
+  const body = (path: string, method: string) =>
+    document.paths[path][method].requestBody.content['application/json'].schema
+  const reply = (path: string, method: string, status: string) =>
+    document.paths[path][method].responses[status].content['application/json'].schema
+  const languages = (schema: any) =>
+    schema.properties.language.anyOf.map((option: any) => option.enum[0]).sort()
+
+  // An address cannot be added without one; it can be changed later.
+  const addRecipient = body('/api/recipients/', 'post')
+  assert.ok(addRecipient.required.includes('language'))
+  assert.deepStrictEqual(languages(addRecipient), ['en', 'mn'])
+  assert.ok(body('/api/recipients/{id}', 'patch').properties.language)
+  assert.ok(!(body('/api/recipients/{id}', 'patch').required ?? []).includes('language'))
+  assert.ok(reply('/api/recipients/', 'post', '201').required.includes('language'))
+
+  // A person has one whether or not anybody chose it.
+  const invite = body('/api/users/', 'post')
+  assert.ok(invite.properties.language)
+  assert.ok(!invite.required.includes('language'))
+  assert.ok(body('/api/users/{id}', 'patch').properties.language)
+  assert.ok(reply('/api/users/', 'post', '201').properties.user.required.includes('language'))
+  assert.ok(reply('/api/auth/me', 'get', '200').required.includes('language'))
+
+  // Nowhere a project is written or read.
+  const projectSchemas = JSON.stringify([
+    document.paths['/api/projects/'].post,
+    document.paths['/api/projects/{id}'].get,
+    document.paths['/api/projects/{id}'].patch
+  ])
+  assert.ok(!projectSchemas.includes('reportLanguage'))
+  assert.ok(!JSON.stringify(document).includes('reportLanguage'))
+})

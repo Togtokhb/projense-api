@@ -4,6 +4,7 @@ import { build, resetDatabase, sessionToken, signIn } from '../../helper'
 import { CHANNELS } from '../../../src/modules/mail'
 import { ChannelMessage } from '../../../src/modules/mail/types'
 import { hashToken } from '../../../src/modules/users/auth-token.model'
+import { invitationSubject } from '../../../src/modules/mail/templates/invitation'
 
 /**
  * The messages the channel was handed.
@@ -231,4 +232,81 @@ test('without email configured nothing is created', async (t) => {
   // though the invitation went out.
   assert.strictEqual(refused.statusCode, 503)
   assert.strictEqual(await app.models.User.countDocuments({ email: 'sarnai@alpha.mn' }), 0)
+})
+
+/** The subject the template writes for an invitation to Alpha in one language. */
+function subjectIn (language: 'mn' | 'en') {
+  return invitationSubject({
+    name: '',
+    organizationName: 'Alpha',
+    invitedBy: '',
+    roleLabel: '',
+    language,
+    appUrl: '',
+    token: ''
+  })
+}
+
+test('an invitation goes out in the language chosen for the person', async (t) => {
+  const { sent, invite } = await setup(t)
+
+  const created = await invite({ name: 'J. Smith', email: 'smith@alpha.mn', role: 'viewer', language: 'en' })
+
+  assert.strictEqual(created.statusCode, 201)
+  assert.strictEqual(created.json().user.language, 'en')
+  assert.strictEqual(sent[0].subject, subjectIn('en'))
+  assert.notStrictEqual(subjectIn('en'), subjectIn('mn'))
+})
+
+test('nobody having said otherwise, an invitation goes out in Mongolian', async (t) => {
+  const { app, sent, invite } = await setup(t)
+
+  const created = await invite({ name: 'B. Sarnai', email: 'sarnai@alpha.mn', role: 'viewer' })
+
+  assert.strictEqual(created.json().user.language, 'mn')
+  assert.strictEqual(sent[0].subject, subjectIn('mn'))
+  assert.strictEqual((await app.models.User.findById(created.json().user.id))!.language, 'mn')
+})
+
+test('a language nobody writes in is refused, and nobody is invited', async (t) => {
+  const { app, sent, invite } = await setup(t)
+
+  const refused = await invite({ name: 'B. Sarnai', email: 'sarnai@alpha.mn', role: 'viewer', language: 'fr' })
+
+  assert.strictEqual(refused.statusCode, 400)
+  assert.strictEqual(await app.models.User.countDocuments({ email: 'sarnai@alpha.mn' }), 0)
+  assert.strictEqual(sent.length, 0)
+})
+
+test('an administrator can change what somebody reads, and the next invitation uses it', async (t) => {
+  const { app, admin, sent, invite } = await setup(t)
+
+  const created = await invite({ name: 'J. Smith', email: 'smith@alpha.mn', role: 'viewer' })
+  const id = created.json().user.id
+
+  const changed = await app.inject({
+    url: `/api/users/${id}`,
+    method: 'PATCH',
+    headers: admin.headers,
+    payload: { language: 'en' }
+  })
+  assert.strictEqual(changed.statusCode, 200)
+  assert.strictEqual(changed.json().language, 'en')
+
+  const refused = await app.inject({
+    url: `/api/users/${id}`,
+    method: 'PATCH',
+    headers: admin.headers,
+    payload: { language: 'fr' }
+  })
+  assert.strictEqual(refused.statusCode, 400)
+
+  await app.inject({ url: `/api/users/${id}/reinvite`, method: 'POST', headers: admin.headers })
+
+  assert.strictEqual(sent[0].subject, subjectIn('mn'))
+  assert.strictEqual(sent[1].subject, subjectIn('en'))
+
+  const listed = await app.inject({ url: '/api/users', headers: admin.headers })
+  const smith = listed.json().items.find((user: any) => user.id === id)
+  assert.strictEqual(smith.language, 'en')
 })

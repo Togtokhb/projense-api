@@ -3,6 +3,8 @@ import * as assert from 'node:assert'
 import { Types } from 'mongoose'
 import { build, resetDatabase, signIn } from '../../helper'
 import { startStubProvider, StubProvider } from '../../providers/allcall-pms/stub-server'
+import { CHANNELS } from '../../../src/modules/mail'
+import { ChannelMessage } from '../../../src/modules/mail/types'
 
 /**
  * The end of the pipeline: a sync collects, measures, judges, notices — and
@@ -149,7 +151,7 @@ test('a health change is reported with the reasons behind it', async (t) => {
   // And the sentence underneath says which state it came from. Read from the
   // record rather than the listing, which does not carry the body.
   const stored = await app.models.AlertDelivery.findOne({ subject: change.subject })
-  assert.match(stored!.body, /байснаа/)
+  assert.match(stored!.messages!.mn!.body, /байснаа/)
   assert.deepStrictEqual(change.recipients, [
     (await app.models.User.findOne({ role: 'admin' }))!.email
   ])
@@ -185,8 +187,8 @@ test("the reasons behind a change are written in the project's language", async 
   assert.ok(stored, 'expected the change to be reported')
   // Until this, a Mongolian message carried English reason lines: the verdict
   // wrote them in one language and nothing could write them in the other.
-  assert.match(stored!.body, /хугацаа хэтэрсэн/)
-  assert.doesNotMatch(stored!.body, /past their due date/)
+  assert.match(stored!.messages!.mn!.body, /хугацаа хэтэрсэн/)
+  assert.doesNotMatch(stored!.messages!.mn!.body, /past their due date/)
 })
 
 test('news about the work waits until somebody says the work is under way', async (t) => {
@@ -237,8 +239,8 @@ test('a failing connection is reported', async (t) => {
 
   // Which connection, and what it means for the numbers, are in the body.
   const stored = await app.models.AlertDelivery.findOne({ subject: 'integration_failed' })
-  assert.match(stored!.body, /112 Task API/)
-  assert.match(stored!.body, /өмнөх байдлыг харуулна/)
+  assert.match(stored!.messages!.mn!.body, /112 Task API/)
+  assert.match(stored!.messages!.mn!.body, /өмнөх байдлыг харуулна/)
 })
 
 test('alerts failing does not make the sync look failed', async (t) => {
@@ -332,4 +334,83 @@ test('a sync run by hand on an archived project tells nobody', async (t) => {
   // kind of message that teaches people to ignore the rest.
   const deliveries = await app.inject({ url: '/api/alerts/deliveries', headers: admin.headers })
   assert.strictEqual(JSON.parse(deliveries.payload).items.length, 0)
+})
+
+/** What each reader was actually handed. */
+function watchSending (t: any): ChannelMessage[] {
+  const original = CHANNELS.log.send
+  const sent: ChannelMessage[] = []
+  CHANNELS.log.send = async (message: ChannelMessage) => { sent.push(message) }
+  t.after(() => { CHANNELS.log.send = original })
+  return sent
+}
+
+/** A second administrator, who reads English. */
+async function englishColleague (app: any, admin: any) {
+  return app.models.User.create({
+    orgId: admin.organization._id,
+    email: 'english-admin@alpha.mn',
+    name: 'English admin',
+    role: 'admin',
+    language: 'en'
+  })
+}
+
+test('a failing connection reaches each reader in their own language', async (t) => {
+  const { app, admin, stub, sync, addRule } = await setup(t)
+  await englishColleague(app, admin)
+  await addRule({ trigger: 'integration_failed' })
+
+  await sync()
+  await stub.close()
+  const sent = watchSending(t)
+  await sync()
+
+  const toMongolian = sent.find((message) => message.to.includes(admin.user.email))!
+  const toEnglish = sent.find((message) => message.to.includes('english-admin@alpha.mn'))!
+
+  assert.deepStrictEqual(toMongolian.to, [admin.user.email])
+  assert.strictEqual(toMongolian.subject, '112 System — Холболт тасарсан')
+  assert.match(toMongolian.text, /өмнөх байдлыг харуулна/)
+
+  assert.deepStrictEqual(toEnglish.to, ['english-admin@alpha.mn'])
+  assert.strictEqual(toEnglish.subject, '112 System — Connection is failing')
+  assert.match(toEnglish.text, /112 Task API/)
+  assert.match(toEnglish.text, /describe what was true before/)
+})
+
+test('a health change reaches each reader in their own language, reasons included', async (t) => {
+  const { app, admin, sync, addRule, projectId } = await setup(t)
+  await englishColleague(app, admin)
+  await addRule({ trigger: 'health_changed' })
+
+  const setRules = (atRisk: number, critical: number) => app.inject({
+    url: `/api/projects/${projectId}/health-rules`,
+    method: 'PUT',
+    headers: admin.headers,
+    payload: {
+      rules: [{ signal: 'overdue', metricKey: 'overdue_ratio', op: '>', atRisk, critical }]
+    }
+  })
+
+  await setRules(10, 20)
+  await sync()
+
+  const sent = watchSending(t)
+  await setRules(0.1, 0.25)
+  await sync()
+
+  const toMongolian = sent.find((message) => message.to.includes(admin.user.email))!
+  const toEnglish = sent.find((message) => message.to.includes('english-admin@alpha.mn'))!
+  assert.ok(toMongolian && toEnglish, 'expected the change to reach both readers')
+
+  assert.match(toMongolian.subject, /^112 System — (Хэвийн|Эрсдэлтэй|Ноцтой) боллоо$/)
+  assert.match(toMongolian.text, /байснаа/)
+  assert.match(toMongolian.text, /хугацаа хэтэрсэн/)
+  assert.doesNotMatch(toMongolian.text, /past their due date/)
+
+  assert.doesNotMatch(toEnglish.subject, /боллоо/)
+  assert.match(toEnglish.text, /moved from/)
+  assert.match(toEnglish.text, /past their due date/)
+  assert.doesNotMatch(toEnglish.text, /хугацаа хэтэрсэн/)
 })

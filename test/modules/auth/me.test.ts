@@ -131,3 +131,17 @@ test('an account that is disabled stops working immediately', async (t) => {
     assert.strictEqual((await app.inject({ url, headers: user.headers })).statusCode, 401, url)
   }
 })
+
+test('me says which language the person reads', async (t) => {
+  const app = await build(t)
+  await resetDatabase(app)
+  const token = await registeredToken(app)
+
+  const me = () => app.inject({ url: '/api/auth/me', headers: { authorization: `Bearer ${token}` } })
+
+  // Nobody has said otherwise.
+  assert.strictEqual(JSON.parse((await me()).payload).language, 'mn')
+
+  await app.models.User.updateOne({ email: account.email }, { language: 'en' })
+  assert.strictEqual(JSON.parse((await me()).payload).language, 'en')
+})

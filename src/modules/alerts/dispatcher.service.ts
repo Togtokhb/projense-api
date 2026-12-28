@@ -5,9 +5,16 @@ import { mailConfig, resolveChannel } from '../mail'
 import { ChannelConfig, ChannelMessage } from '../mail/types'
 import { AlertRule, AlertTrigger } from './rule.model'
 import { unsubscribeLink } from '../mail/templates/subscription'
-import { Language } from '../../shared/language'
+import { DEFAULT_LANGUAGE, LANGUAGES, Language } from '../../shared/language'
+import { AlertDelivery, DeliveryMessage } from './delivery.model'
 import { MAX_ATTEMPTS, retryDelayMs } from '../../shared/retry'
 import { isDuplicateKeyOn } from '../../shared/mongo-errors'
+
+/**
+ * The same message in each language somebody reading it may need; each reader
+ * gets their own. Decision: docs/decisions/0012-messages-in-the-readers-language.md
+ */
+export type AlertMessages = Partial<Record<Language, DeliveryMessage>>
 
 export interface AlertEvent {
   orgId: Types.ObjectId;
@@ -23,21 +30,14 @@ export interface AlertEvent {
    * same week twice.
    */
   periodKey?: string;
-  title: string;
-  body: string;
   /** Used to decide whether a rule cares about this one. */
   severity?: string;
   status?: string;
-  /** A richer version of the same message, when one is worth building. */
-  html?: string;
-  /**
-   * The language the message above is already written in.
-   *
-   * Carried so the unsubscribe line matches it. A Mongolian report ending in
-   * an English sentence reads like somebody else wrote the last line.
-   */
-  language: Language;
+  messages: AlertMessages;
 }
+
+/** What decides which rules an event reaches, before any message is written. */
+export type AlertAudienceQuery = Pick<AlertEvent, 'orgId' | 'projectId' | 'trigger' | 'severity' | 'status'>
 
 export interface DispatchResult {
   sent: number;
@@ -61,13 +61,11 @@ export async function dispatch (
   event: AlertEvent,
   at: Date = new Date()
 ): Promise<DispatchResult> {
-  const rules = await fastify.models.AlertRule.find({
-    orgId: event.orgId,
-    trigger: event.trigger,
-    enabled: true,
-    // A rule without a project speaks for every project in the organization.
-    $or: [{ projectId: event.projectId }, { projectId: { $exists: false } }]
-  })
+  if (Object.keys(event.messages).length === 0) {
+    throw new Error('An alert needs its message in at least one language')
+  }
+
+  const rules = await matchingRules(fastify, event)
 
   const result: DispatchResult = { sent: 0, skipped: 0, duplicates: 0, failed: 0 }
   const periodKey = event.periodKey ?? localDateKey(at, fastify.config.TIMEZONE)
@@ -77,8 +75,6 @@ export async function dispatch (
   const told = new Set<string>()
 
   for (const rule of rules) {
-    if (!matches(rule, event)) continue
-
     const resolved = await resolveRecipients(fastify, rule)
     if (resolved.length === 0) {
       // Nobody to tell. Worth recording: a rule that reaches no one looks like
@@ -123,14 +119,7 @@ export async function dispatch (
         // as its cue to send the same thing again.
         for (const target of recipients) told.add(`${rule.channel}|${target.email}`)
 
-        await deliver(
-          fastify,
-          recipients,
-          { subject: event.title, text: event.body, html: event.html },
-          event.language,
-          channel,
-          channelConfig
-        )
+        await deliver(fastify, recipients, event.messages, channel, channelConfig)
       }
     } catch (err) {
       result.failed++
@@ -163,6 +152,23 @@ export async function dispatch (
  * the message nobody received as the one nobody can resend.
  */
 const STUCK_AFTER_MS = 10 * 60 * 1000
+
+/**
+ * The languages the people an event would reach read in, so a message is only
+ * written — and a model only paid — for the languages somebody will read.
+ */
+export async function audienceLanguages (
+  fastify: FastifyInstance,
+  query: AlertAudienceQuery
+): Promise<Set<Language>> {
+  const languages = new Set<Language>()
+
+  for (const rule of await matchingRules(fastify, query)) {
+    for (const target of await resolveRecipients(fastify, rule)) languages.add(target.language)
+  }
+
+  return languages
+}
 
 /**
  * Sends again what failed to send. The row already holds the message, so this
@@ -212,6 +218,13 @@ export async function retryFailedDeliveries (
       continue
     }
 
+    const messages = storedMessages(delivery)
+    if (!messages) {
+      await abandon(fastify, delivery._id, 'The message was not kept')
+      outcome.abandoned++
+      continue
+    }
+
     try {
       const recipients = await resolveRecipients(fastify, rule)
       if (recipients.length === 0) {
@@ -220,14 +233,7 @@ export async function retryFailedDeliveries (
         continue
       }
 
-      await deliver(
-        fastify,
-        recipients,
-        { subject: delivery.title, text: delivery.body, html: delivery.html },
-        delivery.language,
-        channel!,
-        config
-      )
+      await deliver(fastify, recipients, messages, channel!, config)
 
       await fastify.models.AlertDelivery.updateOne(
         { _id: delivery._id },
@@ -282,8 +288,45 @@ async function abandon (
   )
 }
 
+/**
+ * What a row holds to send again. A row written before messages were kept per
+ * language holds one, in the language it was written in.
+ */
+function storedMessages (delivery: AlertDelivery): AlertMessages | undefined {
+  const messages: AlertMessages = {}
+  for (const language of LANGUAGES) {
+    const message = delivery.messages?.[language]
+    if (message?.body !== undefined) {
+      messages[language] = { title: message.title, body: message.body, html: message.html ?? undefined }
+    }
+  }
+  if (Object.keys(messages).length > 0) return messages
+
+  if (delivery.body === undefined) return undefined
+  return {
+    [delivery.language ?? DEFAULT_LANGUAGE]: {
+      title: delivery.title,
+      body: delivery.body,
+      html: delivery.html ?? undefined
+    }
+  }
+}
+
+/** The enabled rules for an event's trigger and project that care about it. */
+async function matchingRules (fastify: FastifyInstance, event: AlertAudienceQuery): Promise<AlertRule[]> {
+  const rules = await fastify.models.AlertRule.find({
+    orgId: event.orgId,
+    trigger: event.trigger,
+    enabled: true,
+    // A rule without a project speaks for every project in the organization.
+    $or: [{ projectId: event.projectId }, { projectId: { $exists: false } }]
+  })
+
+  return rules.filter((rule) => matches(rule, event))
+}
+
 /** Whether a rule cares about this particular event. */
-function matches (rule: AlertRule, event: AlertEvent): boolean {
+function matches (rule: AlertRule, event: Pick<AlertEvent, 'severity' | 'status'>): boolean {
   if (rule.trigger === 'insight_opened' && rule.condition.minSeverity) {
     const wanted = SEVERITY_RANK[rule.condition.minSeverity] ?? 0
     const actual = SEVERITY_RANK[event.severity ?? 'low'] ?? 0
@@ -306,6 +349,7 @@ function matches (rule: AlertRule, event: AlertEvent): boolean {
  */
 interface Target {
   email: string;
+  language: Language;
   /** Present for people without an account: their way out of the list. */
   unsubscribeToken?: string;
 }
@@ -323,8 +367,8 @@ async function resolveRecipients (
   if (conditions.length > 0) {
     const users = await fastify.models.User
       .find({ orgId: rule.orgId, status: 'active', $or: conditions })
-      .select('email')
-    targets.push(...users.map((user) => ({ email: user.email })))
+      .select('email language')
+    targets.push(...users.map((user) => ({ email: user.email, language: user.language ?? DEFAULT_LANGUAGE })))
   }
 
   if (rule.recipients?.recipientIds?.length) {
@@ -337,9 +381,10 @@ async function resolveRecipients (
         orgId: rule.orgId,
         status: 'verified'
       })
-      .select('email unsubscribeToken')
+      .select('email unsubscribeToken language')
     targets.push(...recipients.map((recipient) => ({
       email: recipient.email,
+      language: recipient.language ?? DEFAULT_LANGUAGE,
       unsubscribeToken: recipient.unsubscribeToken
     })))
   }
@@ -355,37 +400,74 @@ async function resolveRecipients (
 }
 
 /**
- * Sends the message.
+ * Sends the message, each reader in their own language.
  *
- * Everyone with an account shares one send. Everyone without gets their own,
- * because the way out at the bottom has to be theirs — a shared link would let
- * one reader remove another.
+ * Everyone with an account shares one send per language. Everyone without gets
+ * their own, because the way out at the bottom has to be theirs — a shared link
+ * would let one reader remove another.
  */
 async function deliver (
   fastify: FastifyInstance,
   targets: Target[],
-  message: { subject: string; text: string; html?: string },
-  language: Language,
+  messages: AlertMessages,
   channel: { send(message: ChannelMessage, config: ChannelConfig): Promise<void> },
   config: ChannelConfig
 ): Promise<void> {
-  const internal = targets.filter((target) => !target.unsubscribeToken)
-  const external = targets.filter((target) => target.unsubscribeToken)
-
-  if (internal.length > 0) {
-    await channel.send({ to: internal.map((target) => target.email), ...message }, config)
+  const chosen = new Map<Language, Language>()
+  const written = (language: Language): Language => {
+    if (!chosen.has(language)) chosen.set(language, messageLanguage(fastify, messages, language))
+    return chosen.get(language)!
   }
 
-  for (const target of external) {
-    // The language of the message it is being stuck to the bottom of.
-    const leaving = unsubscribeLink(language, fastify.config.APP_URL, target.unsubscribeToken!)
+  const internal = new Map<Language, string[]>()
+  for (const target of targets) {
+    if (target.unsubscribeToken) continue
+    const language = written(target.language)
+    internal.set(language, [...internal.get(language) ?? [], target.email])
+  }
+
+  for (const [language, to] of internal) {
+    const message = messages[language]!
+    await channel.send({ to, subject: message.title, text: message.body, html: message.html }, config)
+  }
+
+  for (const target of targets) {
+    if (!target.unsubscribeToken) continue
+    const message = messages[written(target.language)]!
+    // In the reader's own language even when the message is not: whatever else
+    // they cannot read, they must be able to read how to leave.
+    const leaving = unsubscribeLink(target.language, fastify.config.APP_URL, target.unsubscribeToken)
     await channel.send({
       to: [target.email],
-      subject: message.subject,
-      text: message.text + leaving.text,
+      subject: message.title,
+      text: message.body + leaving.text,
       html: message.html ? message.html + leaving.html : undefined
     }, config)
   }
+}
+
+/**
+ * Which of the written languages a reader is sent. Their own, unless it was not
+ * written — a reader who changed language between the writing and the sending.
+ */
+function messageLanguage (fastify: FastifyInstance, messages: AlertMessages, wanted: Language): Language {
+  if (messages[wanted]) return wanted
+
+  const fallback = firstWritten(messages)
+  fastify.log.warn({ wanted, sent: fallback }, 'a reader was sent a message in another language')
+  return fallback
+}
+
+/** The default language if it was written, otherwise the first that was. */
+function firstWritten (messages: AlertMessages): Language {
+  const language = messages[DEFAULT_LANGUAGE] ? DEFAULT_LANGUAGE : LANGUAGES.find((written) => messages[written])
+  if (!language) throw new Error('An alert needs its message in at least one language')
+  return language
+}
+
+/** What the list of deliveries shows. */
+function listedTitle (messages: AlertMessages): string {
+  return messages[firstWritten(messages)]!.title
 }
 
 /**
@@ -411,10 +493,8 @@ async function record (
       periodKey,
       channel: rule.channel,
       recipients,
-      title: event.title,
-      body: event.body,
-      html: event.html,
-      language: event.language,
+      title: listedTitle(event.messages),
+      messages: event.messages,
       status,
       attempts: 1,
       lastError,

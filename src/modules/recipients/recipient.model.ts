@@ -1,4 +1,5 @@
 import { Connection, Schema, Types } from 'mongoose'
+import { DEFAULT_LANGUAGE, LANGUAGES, Language } from '../../shared/language'
 
 export const RECIPIENT_STATUSES = ['pending', 'verified', 'unsubscribed', 'bouncing'] as const
 export type RecipientStatus = typeof RECIPIENT_STATUSES[number]
@@ -26,6 +27,8 @@ export interface Recipient {
    * and reusing that word would suggest they do.
    */
   title?: string;
+  /** What every message to this address is written in, the invitation included. */
+  language: Language;
 
   status: RecipientStatus;
   /** Single-use, and only meaningful until it is used or expires. */
@@ -49,6 +52,8 @@ const recipientSchema = new Schema<Recipient>(
     name: { type: String, required: true, trim: true, maxlength: 120 },
     email: { type: String, required: true, lowercase: true, trim: true, maxlength: 200 },
     title: { type: String, trim: true, maxlength: 80 },
+    // The default is what an address added before the field existed reads as.
+    language: { type: String, enum: LANGUAGES, default: DEFAULT_LANGUAGE },
 
     status: { type: String, enum: RECIPIENT_STATUSES, default: 'pending' },
     verificationToken: { type: String, select: false },

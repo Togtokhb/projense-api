@@ -1,4 +1,5 @@
 import { Connection, Schema, Types } from 'mongoose'
+import { DEFAULT_LANGUAGE, LANGUAGES, Language } from '../../shared/language'
 
 /**
  * Roles are hierarchical: each includes the permissions of the ones after it.
@@ -34,6 +35,8 @@ export interface User {
   name: string;
   role: Role;
   status: UserStatus;
+  /** What every message to this person is written in. */
+  language: Language;
   invitedBy?: Types.ObjectId;
   /**
    * When the password was last set.
@@ -56,6 +59,8 @@ const userSchema = new Schema<User>(
     name: { type: String, required: true, trim: true, maxlength: 120 },
     role: { type: String, enum: ROLES, required: true },
     status: { type: String, enum: USER_STATUSES, default: 'active' },
+    // The default is what an account created before the field existed reads as.
+    language: { type: String, enum: LANGUAGES, default: DEFAULT_LANGUAGE },
     invitedBy: { type: Schema.Types.ObjectId },
     passwordChangedAt: { type: Date },
     lastLoginAt: { type: Date }

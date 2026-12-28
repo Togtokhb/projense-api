@@ -20,6 +20,25 @@ import {
   verifyByToken
 } from '../../modules/recipients/recipient.service'
 import { PUBLIC } from '../../shared/openapi'
+import { DEFAULT_LANGUAGE, Language } from '../../shared/language'
+
+/** Read by the person the address belongs to, so in the language they chose. */
+const PUBLIC_MESSAGES: Record<Language, { verified: string; unsubscribed: string }> = {
+  mn: {
+    verified: 'Баталгаажлаа. Тайлан, мэдэгдлийг энэ хаягаар хүлээн авна.',
+    unsubscribed: 'Боллоо. Энэ хаяг руу цаашид тайлан, мэдэгдэл илгээхгүй.'
+  },
+  en: {
+    verified: 'Confirmed. Reports and notifications will arrive at this address.',
+    unsubscribed: 'Done. Nothing more will be sent to this address.'
+  }
+}
+
+// Read after the link has done its work: a language the table lacks must not
+// turn a confirmation that happened into an error page.
+function publicMessages (language: Language) {
+  return PUBLIC_MESSAGES[language] ?? PUBLIC_MESSAGES[DEFAULT_LANGUAGE]
+}
 
 /**
  * Addresses that receive reports without having an account: a CEO, a sector
@@ -34,7 +53,11 @@ const recipients: FastifyPluginAsync = async (fastify): Promise<void> => {
   const canManage = fastify.authorize('manager')
 
   fastify.post('/', {
-    config: { audit: { action: 'recipient.added', resource: 'recipient' } },
+    config: {
+      audit: { action: 'recipient.added', resource: 'recipient' },
+      // Every address added is mailed at once, to an address the caller chose.
+      rateLimit: { max: 20, timeWindow: '10 minutes' }
+    },
     onRequest: canManage,
     schema: { tags: ['Recipients'], body: CreateRecipientBody, response: { 201: RecipientResponse } }
   }, async (request, reply) => {
@@ -117,8 +140,8 @@ const recipients: FastifyPluginAsync = async (fastify): Promise<void> => {
       response: { 200: PublicLinkResponse }
     }
   }, async (request) => {
-    await verifyByToken(fastify, (request.params as TokenParams).token, request.audit)
-    return { ok: true, message: 'Баталгаажлаа. Тайланг долоо хоног бүр хүлээн авна.' }
+    const { language } = await verifyByToken(fastify, (request.params as TokenParams).token, request.audit)
+    return { ok: true, message: publicMessages(language).verified }
   })
 
   fastify.get('/unsubscribe/:token', {
@@ -136,8 +159,8 @@ const recipients: FastifyPluginAsync = async (fastify): Promise<void> => {
       response: { 200: PublicLinkResponse }
     }
   }, async (request) => {
-    await unsubscribeByToken(fastify, (request.params as TokenParams).token, request.audit)
-    return { ok: true, message: 'Боллоо. Энэ хаяг руу цаашид тайлан илгээхгүй.' }
+    const { language } = await unsubscribeByToken(fastify, (request.params as TokenParams).token, request.audit)
+    return { ok: true, message: publicMessages(language).unsubscribed }
   })
 }
 

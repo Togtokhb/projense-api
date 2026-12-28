@@ -66,9 +66,9 @@ export const PUBLIC: { security: readonly Record<string, readonly string[]>[] } 
  * Which language the caller reads in.
  *
  * Sentences are written in every language when the record is made and chosen
- * here, so the interface asks for the one it draws in. It is not the project's
- * `reportLanguage`: that is the language its reports go out in, which is a
- * different question and belongs to the project rather than to the reader.
+ * here, so the interface asks for the one it draws in. Messages go out in the
+ * language stored on their reader instead.
+ * Decision: docs/decisions/0012-messages-in-the-readers-language.md
  */
 export const LanguageQuery = Type.Object({
   language: Type.Optional(Type.Union(LANGUAGES.map((language) => Type.Literal(language)), { default: 'mn' }))
