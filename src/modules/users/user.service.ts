@@ -139,8 +139,6 @@ async function sendInvitation (fastify: FastifyInstance, user: User, createdBy?:
     token
   }
 
-  fastify.log.debug({ data }, 'aaaa')
-
   const config = mailConfig(fastify)
   const { channel } = resolveChannel('email', config)
 
