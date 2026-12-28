@@ -41,12 +41,13 @@ export interface MetricDefinition {
    */
   report?: Translated;
   /**
-   * The sentence its week-on-week movement is reported in. Left out, the
-   * movement is not watched — and the figure, if reported, carries no arrow.
-   * A number that climbs by itself, like how long the oldest wait has lasted,
-   * would otherwise say the same thing every week.
+   * How its week-on-week movement is reported: the sentence that states it and
+   * the one that says what it means. Left out, the movement is not watched — and
+   * the figure, if reported, carries no arrow. A number that climbs by itself,
+   * like how long the oldest wait has lasted, would otherwise say the same thing
+   * every week.
    */
-  trend?: TrendTitle;
+  trend?: { title: TrendTitle; meaning: TrendMeaning };
   /**
    * When this metric means the project is in trouble, and the sentence that
    * says so. Left out, the metric is measured but carries no verdict.
@@ -68,8 +69,16 @@ export interface MetricDefinition {
  */
 export type TrendTitle = Record<Language, (from: string, to: string, rising: boolean) => string>
 
+/**
+ * What a move means, in words the title has not used: the figures are already
+ * there, so this says what the reader should take from them. A cause the data
+ * cannot confirm is said as a possibility.
+ */
+export type TrendMeaning = Record<Language, (rising: boolean) => string>
+
 /** A watched metric and its wording, read off the catalogue. */
 export interface TrendMetric<K extends string = string> {
   key: K;
   title: TrendTitle;
+  meaning: TrendMeaning;
 }

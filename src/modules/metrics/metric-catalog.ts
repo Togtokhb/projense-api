@@ -43,10 +43,20 @@ const TASKS_PROVIDER_METRICS = {
     direction: 'up_is_good',
     description: 'How far the work has got, as the task system measures it',
     trend: {
-      mn: (from, to, rising) =>
-        `Төслийн явц ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
-      en: (from, to, rising) =>
-        `Progress ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+      title: {
+        mn: (from, to, rising) =>
+          `Төслийн явц ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
+        en: (from, to, rising) =>
+          `Progress ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+      },
+      meaning: {
+        mn: (rising) => rising
+          ? 'Ажил дууссан, эсвэл ажлын явц ахисан байж болно.'
+          : 'Шинэ ажил нэмэгдсэн, эсвэл дууссан ажлыг дахин нээсэн байж болно.',
+        en: (rising) => rising
+          ? 'Work may have been finished, or moved further along.'
+          : 'New work may have been added, or finished work reopened.'
+      }
     }
   },
   // ---- Schedule --------------------------------------------------------
@@ -57,10 +67,20 @@ const TASKS_PROVIDER_METRICS = {
     description: 'Unfinished tasks whose due date has passed',
     report: { mn: 'Хугацаа хэтэрсэн ажил', en: 'Overdue work' },
     trend: {
-      mn: (from, to, rising) =>
-        `Хугацаа хэтэрсэн ажил ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
-      en: (from, to, rising) =>
-        `Overdue work ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+      title: {
+        mn: (from, to, rising) =>
+          `Хугацаа хэтэрсэн ажил ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
+        en: (from, to, rising) =>
+          `Overdue work ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+      },
+      meaning: {
+        mn: (rising) => rising
+          ? 'Дуусах хугацаа нь өнгөрсөн ч дуусаагүй ажил нэмэгдэж байна.'
+          : 'Ажил дууссан, дуусах хугацааг нь хойшлуулсан эсвэл ажил төлөвлөгөөнөөс хасагдсан байж болно.',
+        en: (rising) => rising
+          ? 'More work is passing its due date unfinished.'
+          : 'Work may have been finished, had its due date moved later, or been dropped from the plan.'
+      }
     }
   },
   tasks_due_soon: {
@@ -77,10 +97,20 @@ const TASKS_PROVIDER_METRICS = {
     description: 'Tasks not yet started whose start date has passed and whose due date has not; once that passes too they are counted as overdue instead',
     report: { mn: 'Эхлээгүй хоцорсон ажил', en: 'Late to start' },
     trend: {
-      mn: (from, to, rising) =>
-        `Эхлэх хугацаа өнгөрсөн ч эхлээгүй ажил ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
-      en: (from, to, rising) =>
-        `Work late to start ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+      title: {
+        mn: (from, to, rising) =>
+          `Эхлэх хугацаа өнгөрсөн ч эхлээгүй ажил ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
+        en: (from, to, rising) =>
+          `Work late to start ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+      },
+      meaning: {
+        mn: (rising) => rising
+          ? 'Эхлэх хугацаа нь өнгөрсөн ажил эхлээгүй хэвээр байна. Дуусах хугацаа нь өнгөрвөл хугацаа хэтэрсэн ажилд тоологдоно.'
+          : 'Ажил эхэлсэн, эхлэх хугацааг нь хойшлуулсан, эсвэл дуусах хугацаа нь өнгөрч хугацаа хэтэрсэн ажилд шилжсэн байж болно.',
+        en: (rising) => rising
+          ? 'Work past its start date has not begun. Once its due date passes it counts as overdue.'
+          : 'Work may have started, had its start moved later, or passed its due date and become overdue.'
+      }
     }
   },
   tasks_undated: {
@@ -89,10 +119,20 @@ const TASKS_PROVIDER_METRICS = {
     direction: 'down_is_good',
     description: 'Unfinished tasks with no due date, which can be neither overdue nor planned for a week',
     trend: {
-      mn: (from, to, rising) =>
-        `Дуусах хугацаа тавиагүй ажил ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
-      en: (from, to, rising) =>
-        `Work with no due date ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+      title: {
+        mn: (from, to, rising) =>
+          `Дуусах хугацаа тавиагүй ажил ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
+        en: (from, to, rising) =>
+          `Work with no due date ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+      },
+      meaning: {
+        mn: (rising) => rising
+          ? 'Дуусах хугацаагүй ажил хэзээ ч хугацаа хэтэрсэнд тоологдохгүй тул хоцролт харагдахгүй болно.'
+          : 'Ажилд дуусах хугацаа тавьсан, эсвэл ажил дууссан байж болно.',
+        en: (rising) => rising
+          ? 'Work with no due date never counts as overdue, so delays in it go unseen.'
+          : 'Due dates may have been set, or the work finished.'
+      }
     }
   },
   overdue_ratio: {
@@ -173,7 +213,7 @@ export const SHARED_KEYS = [
 export const TREND_METRICS: TrendMetric<MetricKey>[] = METRIC_KEYS
   .flatMap((key) => {
     const trend = metricDefinition(key).trend
-    return trend ? [{ key, title: trend }] : []
+    return trend ? [{ key, title: trend.title, meaning: trend.meaning }] : []
   })
 
 export const HEALTH_RULES: HealthRuleDefinition<MetricKey>[] = METRIC_KEYS

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert'
 import { DigestData, digestHtml, digestSubject, digestText } from '../../../src/modules/mail/templates/digest'
+import metricTrend from '../../../src/modules/insights/detectors/metric-trend.detector'
 
 /** Templates are pure functions, so a report is checked with data alone. */
 function data (overrides: Partial<DigestData> = {}): DigestData {
@@ -115,6 +116,27 @@ test('there is a plain-text version carrying the same figures', async () => {
   assert.match(text, /8/)
   assert.match(text, /projense\.test\/projects\//)
   assert.ok(!text.includes('<'))
+})
+
+test('a trend finding reads as its figures, then what they mean', async () => {
+  const [found] = metricTrend.detect({
+    recent: new Map([['tasks_overdue', { value: 0, samples: 7 }]]),
+    previous: new Map([['tasks_overdue', { value: 23, samples: 7 }]]),
+    health: null
+  })
+
+  for (const language of ['mn', 'en'] as const) {
+    const insights = [{ severity: found.severity, title: found.title[language], body: found.body[language] }]
+    const text = digestText(data({ language, insights }))
+    const html = digestHtml(data({ language, insights }))
+
+    assert.ok(text.includes(`  - ${found.title[language]}\n    ${found.body[language]}\n`), text)
+    const [title, body] = [html.indexOf(found.title[language]), html.indexOf(found.body[language])]
+    assert.ok(title !== -1 && title < body, language)
+    for (const out of [text, html]) {
+      assert.doesNotMatch(out, /долоо хоногийн эцэст|end of the last seven days/, language)
+    }
+  }
 })
 
 test('text from the data cannot break out of the markup', async () => {

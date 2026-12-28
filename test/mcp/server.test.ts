@@ -599,7 +599,7 @@ test('insights come back with the evidence behind them', async (t) => {
     dedupKey: 'metric_trend:pending_actions:up',
     severity: 'high',
     title: 'updates waiting for approval rose 60% over the last week',
-    body: 'Averaged 8 over the last seven days against 5 in the seven before.',
+    body: 'Reported progress is waiting on a decision, and does not count towards progress until approved.',
     suggestedAction: 'Review the pending updates',
     evidence: [{ metricKey: 'pending_actions', from: 5, to: 8 }],
     status: 'open',

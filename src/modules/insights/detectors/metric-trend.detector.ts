@@ -1,4 +1,4 @@
-import { DetectorContext, DetectorReading, InsightDetector, percent } from './detector.types'
+import { DetectorContext, InsightDetector, percent } from './detector.types'
 import { MetricKey, TREND_METRICS, metricDefinition } from '../../metrics/metric-catalog'
 import { MetricDefinition, MetricUnit, TrendMetric } from '../../../shared/metric'
 import { Language, everyLanguage } from '../../../shared/language'
@@ -75,7 +75,7 @@ const detector: InsightDetector = {
           written(definition, language, to),
           rising
         )),
-        body: everyLanguage((language) => body(definition, language, recent, previous)),
+        body: everyLanguage((language) => watched.meaning[language](rising)),
         evidence: [{
           metricKey,
           from: round(from),
@@ -99,30 +99,6 @@ function written (definition: MetricDefinition, language: Language, value: numbe
   if (definition.unit === 'hours') return language === 'mn' ? `${round(value)} цаг` : `${round(value)} hours`
 
   return `${round(value)}`
-}
-
-function body (
-  definition: MetricDefinition,
-  language: Language,
-  recent: DetectorReading,
-  previous: DetectorReading
-): string {
-  // The wording differs by kind even though the figure no longer does: a
-  // level is where the week ended, a flow is what it averaged.
-  const level = definition.kind === 'level'
-  const now = written(definition, language, recent.value)
-  const before = written(definition, language, previous.value)
-
-  if (language === 'mn') {
-    return level
-      ? `Сүүлийн долоо хоногийн эцэст ${now}, өмнөх долоо хоногийн эцэст ${before} байв.`
-      : `Сүүлийн долоо хоногт дунджаар ${now}, өмнөх долоо хоногт ${before}.`
-  }
-
-  return level
-    ? `Stood at ${now} at the end of the last seven days against ${before} at the end of ` +
-      'the seven before.'
-    : `Averaged ${now} over the last seven days against ${before} in the seven before.`
 }
 
 function round (value: number): number {

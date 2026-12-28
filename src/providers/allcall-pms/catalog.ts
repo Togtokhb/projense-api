@@ -22,10 +22,20 @@ const catalog = {
       description: 'Work reported as finished and still waiting on a decision',
       report: { mn: 'Батлалт хүлээж буй ажил', en: 'Work waiting for approval' },
       trend: {
-        mn: (from, to, rising) =>
-          `Батлалт хүлээж буй ажил ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
-        en: (from, to, rising) =>
-          `Work waiting for approval ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+        title: {
+          mn: (from, to, rising) =>
+            `Батлалт хүлээж буй ажил ${from} байснаа ${to} болж ${rising ? 'өслөө' : 'буурлаа'}`,
+          en: (from, to, rising) =>
+            `Work waiting for approval ${rising ? 'rose' : 'fell'} from ${from} to ${to} over the last week`
+        },
+        meaning: {
+          mn: (rising) => rising
+            ? 'Мэдэгдсэн явц шийдвэр хүлээж байна. Батлагдах хүртэл явцад тоологдохгүй.'
+            : 'Хүлээгдэж байсан ажил батлагдсан, эсвэл буцаагдсан байж болно.',
+          en: (rising) => rising
+            ? 'Reported progress is waiting on a decision, and does not count towards progress until approved.'
+            : 'Waiting work may have been approved or sent back.'
+        }
       }
     },
     oldest_pending_hours: {

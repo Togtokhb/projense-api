@@ -4,6 +4,7 @@ import { DETECTORS } from '../../../src/modules/insights/detectors'
 import { DetectorContext } from '../../../src/modules/insights/detectors/detector.types'
 import healthChange from '../../../src/modules/insights/detectors/health-change.detector'
 import metricTrend from '../../../src/modules/insights/detectors/metric-trend.detector'
+import { TREND_METRICS, metricDefinition } from '../../../src/modules/metrics/metric-catalog'
 
 /** Detectors are pure functions, so a finding is tested with numbers alone. */
 function context (overrides: Partial<DetectorContext> = {}): DetectorContext {
@@ -118,6 +119,75 @@ test('each metric writes its own sentence rather than filling in a shared one', 
   // read as a heading nowhere else.
   assert.strictEqual(overdue.title.en, 'Overdue work fell from 9 to 2 over the last week')
   assert.strictEqual(waiting.title.en, 'Work waiting for approval rose from 14 to 19 over the last week')
+})
+
+test('the body says what the move means instead of repeating the title', async () => {
+  const [found] = metricTrend.detect(context({
+    recent: new Map([['tasks_overdue', reading(0)]] as any),
+    previous: new Map([['tasks_overdue', reading(23)]] as any)
+  }))
+  const meaning = metricDefinition('tasks_overdue').trend!.meaning
+
+  // The figures live in the title and the evidence; the body is what they mean.
+  assert.strictEqual(found.title.mn, 'Хугацаа хэтэрсэн ажил 23 байснаа 0 болж буурлаа')
+  assert.strictEqual(found.title.en, 'Overdue work fell from 23 to 0 over the last week')
+  assert.strictEqual(found.body.mn, meaning.mn(false))
+  assert.strictEqual(found.body.en, meaning.en(false))
+  for (const language of ['mn', 'en'] as const) {
+    assert.doesNotMatch(found.body[language], /\d/, language)
+    assert.doesNotMatch(found.body[language], /долоо хоногийн эцэст|end of the/, language)
+  }
+  assert.deepStrictEqual(found.evidence, [{ metricKey: 'tasks_overdue', from: 23, to: 0, change: -1 }])
+  assert.strictEqual(found.dedupKey, 'metric_trend:tasks_overdue:down')
+})
+
+test('a rise and a fall of the same metric mean different things', async () => {
+  const [falling] = metricTrend.detect(context({
+    recent: new Map([['tasks_overdue', reading(2)]] as any),
+    previous: new Map([['tasks_overdue', reading(9)]] as any)
+  }))
+  const [rising] = metricTrend.detect(context({
+    recent: new Map([['tasks_overdue', reading(9)]] as any),
+    previous: new Map([['tasks_overdue', reading(2)]] as any)
+  }))
+
+  assert.notStrictEqual(rising.body.mn, falling.body.mn)
+  assert.notStrictEqual(rising.body.en, falling.body.en)
+})
+
+test('every watched metric explains its move in each language and direction', async () => {
+  const watched = TREND_METRICS.map((metric) => metric.key)
+  for (const key of ['progress_ratio', 'tasks_overdue', 'tasks_start_overdue', 'tasks_undated', 'pending_actions']) {
+    assert.ok(watched.includes(key as any), key)
+  }
+
+  // Low and high far enough apart to clear every unit's floor and the relative threshold.
+  const span = { count: [10, 30], hours: [10, 30], ratio: [0.2, 0.6] } as const
+
+  for (const key of watched) {
+    const [low, high] = span[metricDefinition(key).unit]
+    const move = (from: number, to: number) => {
+      const found = metricTrend.detect(context({
+        recent: new Map([[key, reading(to)]]),
+        previous: new Map([[key, reading(from)]])
+      }))
+      assert.strictEqual(found.length, 1, key)
+      return found[0]
+    }
+    const rising = move(low, high)
+    const falling = move(high, low)
+
+    for (const found of [rising, falling]) {
+      for (const language of ['mn', 'en'] as const) {
+        assert.ok(found.body[language].trim().length > 0, `${key} ${language}`)
+        assert.doesNotMatch(found.body[language], /\d/, `${key} ${language}`)
+      }
+      // A copy-paste would leave one language reading the other's sentence.
+      assert.notStrictEqual(found.body.mn, found.body.en, key)
+    }
+    assert.notStrictEqual(rising.body.mn, falling.body.mn, key)
+    assert.notStrictEqual(rising.body.en, falling.body.en, key)
+  }
 })
 
 test('a share is worded as a percentage, not as the ratio behind it', async () => {
