@@ -1,5 +1,6 @@
 import { Connection, Schema, Types } from 'mongoose'
 import { hashToken } from '../users/auth-token.model'
+import { LANGUAGES, Language } from '../../shared/language'
 
 /**
  * An invitation for a company to set up on Projense.
@@ -22,6 +23,12 @@ export interface OrganizationInvitation {
   organizationName: string;
   /** Fixed here, so the link cannot be used to claim a different address. */
   email: string;
+  /**
+   * What the invitation is written in and the first administrator reads in,
+   * named by the operator because nobody exists yet to say. Absent on rows
+   * issued before it was asked for; those fall to the user model's default.
+   */
+  language?: Language;
   tokenHash: string;
   expiresAt: Date;
   /** Set the moment it is spent, so a second attempt finds it used. */
@@ -34,6 +41,7 @@ const invitationSchema = new Schema<OrganizationInvitation>(
   {
     organizationName: { type: String, required: true, trim: true, maxlength: 120 },
     email: { type: String, required: true, lowercase: true, trim: true, maxlength: 200 },
+    language: { type: String, enum: LANGUAGES },
     tokenHash: { type: String, required: true },
     expiresAt: { type: Date, required: true },
     usedAt: { type: Date }

@@ -15,8 +15,7 @@ export const LANGUAGES = ['mn', 'en'] as const
 export type Language = typeof LANGUAGES[number]
 
 /**
- * What a reader reads in until somebody says otherwise, and what a message
- * goes out in when there is no reader yet — an organization's setup invitation.
+ * What a reader reads in until somebody says otherwise.
  * Mongolian, because that is who the product is for.
  * Decision: docs/decisions/0012-messages-in-the-readers-language.md
  */

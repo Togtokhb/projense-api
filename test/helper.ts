@@ -285,7 +285,8 @@ async function signUp (app: any, options: SignUpOptions = {}) {
   try {
     const issued = await inviteOrganization(app, {
       organizationName: options.org ?? 'Test Org',
-      email: options.email ?? 'owner@example.com'
+      email: options.email ?? 'owner@example.com',
+      language: 'mn'
     })
     token = issued.token
   } finally {

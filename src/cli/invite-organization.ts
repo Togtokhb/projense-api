@@ -7,7 +7,10 @@
  * cross-tenant endpoint, and nothing that has to reach past the `orgId` filter
  * every other query is built on.
  *
- *   yarn invite-organization --name "Мобиком" --email ceo@mobicom.mn
+ *   yarn invite-organization --name "Мобиком" --email ceo@mobicom.mn [--language en]
+ *
+ * Nobody exists yet to have said what they read, so the operator may name the
+ * language; without it, DEFAULT_LANGUAGE. The first administrator gets it too.
  *
  * Nothing is created but the invitation itself. The organization and its first
  * administrator come into being when somebody follows the link and chooses a
@@ -15,6 +18,7 @@
  */
 import { join } from 'node:path'
 import { inviteOrganization } from '../modules/organizations/organization-invitation.service'
+import { DEFAULT_LANGUAGE, LANGUAGES, Language } from '../shared/language'
 
 // The same loader `yarn start` uses. Registering the application directly
 // would put its plugins in an encapsulated scope, where `fastify.models` and
@@ -25,6 +29,7 @@ const loader = require('fastify-cli/helper.js')
 interface Args {
   name?: string;
   email?: string;
+  language?: string;
 }
 
 function parse (argv: string[]): Args {
@@ -34,6 +39,8 @@ function parse (argv: string[]): Args {
     const flag = argv[i]
     if (flag === '--name') args.name = argv[++i]
     else if (flag === '--email') args.email = argv[++i]
+    // A bare flag is a choice left unfinished, not a request for the default.
+    else if (flag === '--language') args.language = argv[++i] ?? ''
   }
 
   return args
@@ -43,7 +50,10 @@ function usage (): never {
   process.stderr.write([
     'Issues an invitation for a company to set up on Projense.',
     '',
-    '  yarn invite-organization --name "<organization>" --email <address>',
+    `  yarn invite-organization --name "<organization>" --email <address> [--language <${LANGUAGES.join('|')}>]`,
+    '',
+    'The language is what the invitation is written in and what the first',
+    `administrator reads in. Without it, ${DEFAULT_LANGUAGE}.`,
     '',
     'Nothing is created but the invitation. The organization and its first',
     'administrator are created when somebody follows the link and sets a password.',
@@ -53,9 +63,16 @@ function usage (): never {
   process.exit(1)
 }
 
+function isLanguage (value: string | undefined): value is Language {
+  return LANGUAGES.includes(value as Language)
+}
+
 async function main (): Promise<void> {
   const args = parse(process.argv.slice(2))
-  if (!args.name || !args.email) usage()
+  // A mistyped language is refused rather than defaulted, or the invitation
+  // goes out in a language nobody chose.
+  const language = args.language === undefined ? DEFAULT_LANGUAGE : args.language
+  if (!args.name || !args.email || !isLanguage(language)) usage()
 
   // The whole application, so the invitation is written and sent by exactly
   // the code a route would have used. A command that reached into the database
@@ -69,7 +86,8 @@ async function main (): Promise<void> {
   try {
     const { email } = await inviteOrganization(fastify, {
       organizationName: args.name,
-      email: args.email
+      email: args.email,
+      language
     })
 
     // The token is not printed. It is in the message, and the address is who

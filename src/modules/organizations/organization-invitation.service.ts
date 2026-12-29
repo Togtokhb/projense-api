@@ -1,7 +1,7 @@
 import { AuditSink } from '../audit/audit.service'
 import { randomBytes } from 'node:crypto'
 import { FastifyInstance } from 'fastify'
-import { DEFAULT_LANGUAGE } from '../../shared/language'
+import { Language } from '../../shared/language'
 import { isDuplicateKeyOn } from '../../shared/mongo-errors'
 import { hashPassword } from '../../shared/password'
 import { slugify } from '../../shared/slug'
@@ -38,7 +38,7 @@ export interface AcceptSetupBody {
  */
 export async function inviteOrganization (
   fastify: FastifyInstance,
-  input: { organizationName: string; email: string }
+  input: { organizationName: string; email: string; language: Language }
 ): Promise<{ token: string; email: string }> {
   const email = input.email.toLowerCase().trim()
   const organizationName = input.organizationName.trim()
@@ -65,11 +65,12 @@ export async function inviteOrganization (
   await fastify.models.OrganizationInvitation.create({
     organizationName,
     email,
+    language: input.language,
     tokenHash: hashToken(token),
     expiresAt: new Date(Date.now() + VALID_MS)
   })
 
-  await sendInvitation(fastify, organizationName, email, token)
+  await sendInvitation(fastify, organizationName, email, input.language, token)
 
   return { token, email }
 }
@@ -78,6 +79,7 @@ async function sendInvitation (
   fastify: FastifyInstance,
   organizationName: string,
   email: string,
+  language: Language,
   token: string
 ): Promise<void> {
   const config = mailConfig(fastify)
@@ -91,7 +93,7 @@ async function sendInvitation (
 
   const data = {
     organizationName,
-    language: DEFAULT_LANGUAGE,
+    language,
     appUrl: fastify.config.APP_URL,
     token
   }
@@ -177,6 +179,7 @@ export async function acceptSetupInvitation (
       email: invitation.email,
       passwordHash: await hashPassword(body.password),
       name: body.name,
+      language: invitation.language,
       // Assigned by the server, not taken from the request. The first person
       // in an organization administers it, and invites everybody else.
       role: 'admin',

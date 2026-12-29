@@ -6,7 +6,7 @@ import { ChannelMessage } from '../../../src/modules/mail/types'
 import { hashToken } from '../../../src/modules/organizations/organization-invitation.model'
 import { inviteOrganization } from '../../../src/modules/organizations/organization-invitation.service'
 import { setupInvitationSubject } from '../../../src/modules/mail/templates/setup-invitation'
-import { DEFAULT_LANGUAGE } from '../../../src/shared/language'
+import { Language } from '../../../src/shared/language'
 
 const ACCEPT = { name: 'B. Ganbold', password: 'a-real-password-here' }
 
@@ -30,8 +30,8 @@ async function setup (t: any) {
     CHANNELS.email.isConfigured = isConfigured
   })
 
-  const invite = (organizationName = 'Мобиком', email = 'ceo@mobicom.mn') =>
-    inviteOrganization(app, { organizationName, email })
+  const invite = (organizationName = 'Мобиком', email = 'ceo@mobicom.mn', language: Language = 'mn') =>
+    inviteOrganization(app, { organizationName, email, language })
 
   return { app, sent, invite }
 }
@@ -210,7 +210,7 @@ test('without email configured no invitation is recorded', async (t) => {
   // An operator running this by hand is standing there, and an invitation
   // nobody receives is worse than a refusal.
   await assert.rejects(
-    () => inviteOrganization(app, { organizationName: 'Мобиком', email: 'ceo@mobicom.mn' }),
+    () => inviteOrganization(app, { organizationName: 'Мобиком', email: 'ceo@mobicom.mn', language: 'mn' }),
     /Email is not configured/
   )
 })
@@ -278,15 +278,45 @@ test('the page behind the link says so too, before asking for anything', async (
   assert.strictEqual(page.statusCode, 409)
 })
 
-test('the setup invitation goes out in the default language, there being no reader yet', async (t) => {
+test('the setup invitation goes out in the language the operator named', async (t) => {
   const { sent, invite } = await setup(t)
 
-  await invite('Мобиком', 'ceo@mobicom.mn')
+  await invite('Мобиком', 'ceo@mobicom.mn', 'en')
 
-  // Nobody exists yet to have said what they read.
+  // Nobody exists yet to have said what they read, so it is asked for rather
+  // than assumed.
   assert.strictEqual(
     sent[0].subject,
-    setupInvitationSubject({ organizationName: 'Мобиком', language: DEFAULT_LANGUAGE, appUrl: '', token: '' })
+    setupInvitationSubject({ organizationName: 'Мобиком', language: 'en', appUrl: '', token: '' })
   )
-  assert.strictEqual(DEFAULT_LANGUAGE, 'mn')
+  assert.notStrictEqual(
+    sent[0].subject,
+    setupInvitationSubject({ organizationName: 'Мобиком', language: 'mn', appUrl: '', token: '' })
+  )
+})
+
+test('the first administrator reads in the language the invitation was issued in', async (t) => {
+  const { app, invite } = await setup(t)
+  const { token } = await invite('Мобиком', 'ceo@mobicom.mn', 'en')
+
+  const accepted = await app.inject({ url: `/api/auth/setup/${token}`, method: 'POST', payload: ACCEPT })
+  assert.strictEqual(accepted.statusCode, 200)
+
+  const admin = await app.models.User.findOne({ email: 'ceo@mobicom.mn' })
+  assert.strictEqual(admin!.language, 'en')
+})
+
+test('an invitation issued before the language was asked for still opens, in Mongolian', async (t) => {
+  const { app, invite } = await setup(t)
+  // Issued in English, so 'mn' below can only come from the user model's default.
+  const { token } = await invite('Мобиком', 'ceo@mobicom.mn', 'en')
+
+  // Outstanding links issued by the earlier command carry no language.
+  await app.models.OrganizationInvitation.updateOne({ tokenHash: hashToken(token) }, { $unset: { language: 1 } })
+
+  const accepted = await app.inject({ url: `/api/auth/setup/${token}`, method: 'POST', payload: ACCEPT })
+  assert.strictEqual(accepted.statusCode, 200)
+
+  const admin = await app.models.User.findOne({ email: 'ceo@mobicom.mn' })
+  assert.strictEqual(admin!.language, 'mn')
 })
