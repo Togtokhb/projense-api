@@ -69,7 +69,7 @@ export function verificationSubject (data: VerificationData): string {
 
 export function verificationHtml (data: VerificationData): string {
   const t = TEXT[data.language]
-  const url = `${data.appUrl}/verify-email/${data.token}`
+  const url = `${data.appUrl}/verify-email/${data.token}?lang=${data.language}`
 
   return layout(
     { title: t.title, language: data.language, appUrl: data.appUrl },
@@ -88,7 +88,7 @@ export function verificationText (data: VerificationData): string {
     t.title,
     '',
     ...t.body(data.organizationName, data.invitedBy).flatMap((paragraph) => [paragraph, '']),
-    `${data.appUrl}/verify-email/${data.token}`,
+    `${data.appUrl}/verify-email/${data.token}?lang=${data.language}`,
     '',
     t.ignore
   ].join('\n')
@@ -106,7 +106,7 @@ export function unsubscribeLink (
   const label = language === 'mn'
     ? 'Тайлан, мэдэгдэл хүлээж авахаа болих'
     : 'Stop receiving these reports and notifications'
-  const url = `${appUrl}/unsubscribe/${token}`
+  const url = `${appUrl}/unsubscribe/${token}?lang=${language}`
 
   return {
     html: `<div style="margin-top:24px;padding-top:12px;border-top:1px solid #e4e6ea;font-size:12px;color:#9aa0a6;">

@@ -4,6 +4,7 @@ import { invitationText } from '../../../src/modules/mail/templates/invitation'
 import { passwordResetText } from '../../../src/modules/mail/templates/password-reset'
 import {
   unsubscribeLink,
+  verificationHtml,
   verificationText
 } from '../../../src/modules/mail/templates/subscription'
 import { DigestData, digestText } from '../../../src/modules/mail/templates/digest'
@@ -73,11 +74,27 @@ test('the two links a recipient is given open pages', async () => {
     appUrl: APP_URL,
     token: 'a-token'
   })
-  assert.match(confirm, /https:\/\/app\.projense\.test\/verify-email\/a-token/)
+  assert.match(confirm, /https:\/\/app\.projense\.test\/verify-email\/a-token\?lang=mn/)
 
   const leaving = unsubscribeLink('mn', APP_URL, 'another-token')
-  assert.match(leaving.text, /https:\/\/app\.projense\.test\/unsubscribe\/another-token/)
-  assert.match(leaving.html, /https:\/\/app\.projense\.test\/unsubscribe\/another-token/)
+  assert.match(leaving.text, /https:\/\/app\.projense\.test\/unsubscribe\/another-token\?lang=mn/)
+  assert.match(leaving.html, /https:\/\/app\.projense\.test\/unsubscribe\/another-token\?lang=mn/)
+})
+
+test('a link opens its page in the language the mail was written in', async () => {
+  const data = {
+    name: 'B. Ganbold',
+    organizationName: 'Alpha',
+    language: 'en' as const,
+    appUrl: APP_URL,
+    token: 'a-token'
+  }
+  assert.match(verificationText(data), /\/verify-email\/a-token\?lang=en$/m)
+  assert.match(verificationHtml(data), /href="[^"]*\/verify-email\/a-token\?lang=en"/)
+
+  const leaving = unsubscribeLink('en', APP_URL, 'another-token')
+  assert.match(leaving.text, /\/unsubscribe\/another-token\?lang=en$/)
+  assert.match(leaving.html, /href="[^"]*\/unsubscribe\/another-token\?lang=en"/)
 })
 
 test('a report links to the project page', async () => {
