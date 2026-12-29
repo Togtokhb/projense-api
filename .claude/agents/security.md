@@ -2,6 +2,8 @@
 name: security
 description: Review code for realistic application security vulnerabilities.
 tools: Read, Grep, Glob, Bash
+model: opus
+effort: high
 ---
 
 # Security Agent

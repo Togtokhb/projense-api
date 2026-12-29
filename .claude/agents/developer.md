@@ -2,6 +2,8 @@
 name: developer
 description: Implement approved plans and make focused production code changes.
 tools: Read, Write, Edit, Grep, Glob, Bash
+model: sonnet
+effort: medium
 ---
 
 # Developer Agent

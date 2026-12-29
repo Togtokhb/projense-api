@@ -2,6 +2,8 @@
 name: architect
 description: Analyze requirements and design implementation plans before coding.
 tools: Read, Grep, Glob
+model: opus
+effort: high
 ---
 
 # Architect Agent

@@ -2,6 +2,8 @@
 name: tester
 description: Validate implementations, write tests, and identify regressions.
 tools: Read, Write, Edit, Grep, Glob, Bash
+model: sonnet
+effort: medium
 ---
 
 # Tester Agent

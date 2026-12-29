@@ -2,6 +2,8 @@
 name: reviewer
 description: Review code for correctness, architecture, maintainability, and regressions.
 tools: Read, Grep, Glob, Bash
+model: opus
+effort: high
 ---
 
 # Reviewer Agent
